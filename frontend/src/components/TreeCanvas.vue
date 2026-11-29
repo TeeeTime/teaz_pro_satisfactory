@@ -15,14 +15,16 @@ import type { PlanNode } from '@/planner/plan'
  */
 const props = defineProps<{
   root: PlanNode
+  extraction: PlanNode[]
   maxClock: number
+  extractMaxClock: number
   purity: Record<string, string>
   fitKey: string
 }>()
 
 const emit = defineEmits<{ pickRecipe: [node: PlanNode, anchor: DOMRect] }>()
 
-const layout = computed(() => layoutTree(props.root))
+const layout = computed(() => layoutTree(props.root, props.extraction))
 
 const viewport = ref<HTMLElement>()
 const view = ref({ x: 0, y: 0, k: 1 })
@@ -158,16 +160,19 @@ function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string
       <svg class="canvas__edges" aria-hidden="true">
         <g v-for="e in layout.edges" :key="e.key">
           <path :d="edgePath(e)" class="canvas__edge" :class="{ 'canvas__edge--fluid': isFluid(e.item) }" />
-          <text :x="e.x1 + 8" :y="e.y1 - 6" class="canvas__label">{{ fmtRate(e.rate) }}/min</text>
+          <text v-if="e.split" :x="e.x2 - 8" :y="e.y2 - 5" text-anchor="end" class="canvas__label">
+            {{ fmtRate(e.rate) }}/min
+          </text>
+          <text v-else :x="e.x1 + 8" :y="e.y1 - 6" class="canvas__label">{{ fmtRate(e.rate) }}/min</text>
         </g>
       </svg>
       <PlanNodeCard
         v-for="n in layout.nodes"
         :key="n.node.key"
         :node="n.node"
-        :max-clock="maxClock"
+        :max-clock="n.node.kind === 'extract' ? extractMaxClock : maxClock"
         :purity="purity[n.node.item]"
-        :is-root="n.node === root"
+        :is-root="n.node === root || (root.kind === 'extract' && n.node.item === root.item)"
         :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.width}px`, height: `${n.height}px` }"
         @pick-recipe="(node, anchor) => emit('pickRecipe', node, anchor)"
       />

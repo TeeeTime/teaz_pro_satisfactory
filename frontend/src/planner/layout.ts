@@ -4,6 +4,10 @@
  * height is computed from its content with the same row heights PlanNodeCard
  * uses, so the layout needs no DOM measuring.
  *
+ * Extracted raw resources aren't tree cards: each resource has one shared
+ * extraction group, placed in a column left of the whole tree, level with
+ * the lines it feeds, with a split edge to each of them.
+ *
  * Coordinates are anchored at the root (x = 0, vertical center y = 0), so a
  * recipe change that reshapes the tree doesn't move the view.
  */
@@ -26,6 +30,7 @@ export function cardHeight(node: PlanNode): number {
     Math.max(node.machines.length, node.kind === 'external' ? 1 : 0) +
     node.byproducts.length +
     (node.loopFallback ? 1 : 0) +
+    ((node.consumers ?? 0) > 1 ? 1 : 0) + // "split to N lines"
     (node.kind === 'external' ? 0 : 1) // power
   // + 2: the 1px border on both sides (border-box).
   return ROW.padding * 2 + ROW.header + ROW.recipe + lines * ROW.line + 2
@@ -49,6 +54,8 @@ export interface Edge {
   /** ...to a port on the parent's left edge (one per input, spread out). */
   x2: number
   y2: number
+  /** Split from an extraction group: the label sits at the consumer's end. */
+  split?: boolean
 }
 
 export interface TreeLayout {
@@ -57,15 +64,27 @@ export interface TreeLayout {
   bounds: { minX: number; minY: number; maxX: number; maxY: number }
 }
 
-export function layoutTree(root: PlanNode): TreeLayout {
+export function layoutTree(root: PlanNode, extraction: PlanNode[]): TreeLayout {
   const nodes: LaidOutNode[] = []
   const edges: Edge[] = []
   const subtreeHeight = new Map<PlanNode, number>()
+  /** Where each extracted resource enters the tree: parent ports. */
+  const demands = new Map<string, { key: string; rate: number; x2: number; y2: number }[]>()
+  const inTree = (n: PlanNode) => n.kind !== 'extract'
+  const treeKids = (n: PlanNode) => n.children.filter(inTree)
+
+  // A raw resource as the target: just its extraction group.
+  if (!inTree(root)) {
+    const group = extraction[0]
+    const laid = group ? [{ node: group, x: 0, y: -cardHeight(group) / 2, width: CARD_WIDTH, height: cardHeight(group) }] : []
+    return { nodes: laid, edges, bounds: boundsOf(laid) }
+  }
 
   function measure(n: PlanNode): number {
     const own = cardHeight(n)
-    const kids = n.children.reduce((s, c) => s + measure(c), 0) + GAP_Y * Math.max(0, n.children.length - 1)
-    const h = Math.max(own, kids)
+    const kids = treeKids(n)
+    const kidsH = kids.reduce((s, c) => s + measure(c), 0) + GAP_Y * Math.max(0, kids.length - 1)
+    const h = Math.max(own, kidsH)
     subtreeHeight.set(n, h)
     return h
   }
@@ -81,10 +100,17 @@ export function layoutTree(root: PlanNode): TreeLayout {
       height,
     }
     nodes.push(laid)
-    const kidsHeight =
-      n.children.reduce((s, c) => s + subtreeHeight.get(c)!, 0) + GAP_Y * Math.max(0, n.children.length - 1)
+    const kids = treeKids(n)
+    const kidsHeight = kids.reduce((s, c) => s + subtreeHeight.get(c)!, 0) + GAP_Y * Math.max(0, kids.length - 1)
     let y = top + (h - kidsHeight) / 2
     n.children.forEach((c, i) => {
+      const portY = laid.y + 16 + ((height - 32) * (i + 1)) / (n.children.length + 1)
+      if (!inTree(c)) {
+        const list = demands.get(c.item) ?? []
+        list.push({ key: c.key, rate: c.rate, x2: laid.x, y2: portY })
+        demands.set(c.item, list)
+        return
+      }
       const child = place(c, depth + 1, y)
       edges.push({
         key: c.key,
@@ -93,7 +119,7 @@ export function layoutTree(root: PlanNode): TreeLayout {
         x1: child.x + child.width,
         y1: child.y + child.height / 2,
         x2: laid.x,
-        y2: laid.y + 16 + ((height - 32) * (i + 1)) / (n.children.length + 1),
+        y2: portY,
       })
       y += subtreeHeight.get(c)! + GAP_Y
     })
@@ -103,6 +129,42 @@ export function layoutTree(root: PlanNode): TreeLayout {
   const total = measure(root)
   place(root, 0, -total / 2)
 
+  // Extraction column: left of the leftmost card, each group level with the
+  // average of the ports it feeds, pushed down where they'd overlap.
+  const columnX = Math.min(...nodes.map((n) => n.x)) - (CARD_WIDTH + GAP_X)
+  const wanted = extraction
+    .filter((g) => demands.has(g.item))
+    .map((g) => {
+      const ports = demands.get(g.item)!
+      const height = cardHeight(g)
+      return { g, height, y: ports.reduce((s, p) => s + p.y2, 0) / ports.length - height / 2 }
+    })
+    .sort((a, b) => a.y - b.y)
+  let bottom = -Infinity
+  for (const w of wanted) {
+    const y = Math.max(w.y, bottom + GAP_Y)
+    bottom = y + w.height
+    const laid: LaidOutNode = { node: w.g, x: columnX, y, width: CARD_WIDTH, height: w.height }
+    nodes.push(laid)
+    const ports = demands.get(w.g.item)!
+    ports.forEach((p, i) => {
+      edges.push({
+        key: p.key,
+        item: w.g.item,
+        rate: p.rate,
+        x1: laid.x + laid.width,
+        y1: laid.y + 16 + ((laid.height - 32) * (i + 1)) / (ports.length + 1),
+        x2: p.x2,
+        y2: p.y2,
+        split: true,
+      })
+    })
+  }
+
+  return { nodes, edges, bounds: boundsOf(nodes) }
+}
+
+function boundsOf(nodes: LaidOutNode[]) {
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
   for (const n of nodes) {
     bounds.minX = Math.min(bounds.minX, n.x)
@@ -110,5 +172,5 @@ export function layoutTree(root: PlanNode): TreeLayout {
     bounds.maxX = Math.max(bounds.maxX, n.x + n.width)
     bounds.maxY = Math.max(bounds.maxY, n.y + n.height)
   }
-  return { nodes, edges, bounds }
+  return bounds
 }

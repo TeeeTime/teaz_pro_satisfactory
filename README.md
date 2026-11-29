@@ -20,8 +20,17 @@ backend only stores saved lines.
   item, clock settings, miner tier, node purities, input limits).
   - **Pure tree:** an intermediate used by two consumers gets two separate
     sub-chains, each in its own box.
+  - **Raw extraction is shared:** each extracted resource (ores, water, oil,
+    nitrogen) gets one extraction group with as few extractors as possible.
+    Its output is split to every line that needs it, and the group sits in a
+    column left of the tree. A raw resource made by a recipe (a Converter
+    recipe, Unpackage Water) stays a normal per-line step.
   - **Base rate:** one fully loaded final machine. That's 100%, or the max
     clock when overclocking is on.
+  - **Two overclock switches:** production machines (`overclock`, `maxClock`)
+    and extractors (`extractOverclock`, `extractMaxClock`), each with its own
+    max clock. Power shards are counted per switch and in total. Saves from
+    before the split use their one setting for both.
   - **Machine split:** each step gets full machines at the max clock, plus at
     most one partly loaded machine. That machine is underclocked and labelled
     on its card; overclocked machines show their power shards.

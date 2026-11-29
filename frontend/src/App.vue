@@ -10,7 +10,7 @@ import OptionsPanel from '@/components/OptionsPanel.vue'
 import LibraryPanel from '@/components/LibraryPanel.vue'
 import ItemIcon from '@/components/ItemIcon.vue'
 import { defaultRecipe, game, itemName } from '@/planner/gameData'
-import { buildPlan, maxClockOf, newConfig, normalizeConfig, type PlanConfig, type PlanNode } from '@/planner/plan'
+import { buildPlan, extractMaxClockOf, maxClockOf, newConfig, normalizeConfig, type PlanConfig, type PlanNode } from '@/planner/plan'
 import { optimizeRecipes } from '@/planner/optimize'
 import type { LineDetail } from '@/planner/library'
 
@@ -220,7 +220,9 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
           <TreeCanvas
             v-if="plan && config"
             :root="plan.root"
+            :extraction="plan.extraction"
             :max-clock="maxClockOf(config)"
+            :extract-max-clock="extractMaxClockOf(config)"
             :purity="config.purity"
             :fit-key="`${fitKey}`"
             @pick-recipe="(node, anchor) => (picking = { node, anchor })"

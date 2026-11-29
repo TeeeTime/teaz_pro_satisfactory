@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { Icon } from '@teeetime/teaz-pro-ui'
 import ItemIcon from './ItemIcon.vue'
+import ClockSetting from './ClockSetting.vue'
 import {
-  MAX_CLOCK,
   MINERS,
   NITROGEN,
   buildingName,
@@ -15,7 +15,7 @@ import {
   type MinerId,
   type Purity,
 } from '@/planner/gameData'
-import { itemsInPlan, maxClockOf, type Goal, type Plan, type PlanConfig } from '@/planner/plan'
+import { extractMaxClockOf, itemsInPlan, maxClockOf, type Goal, type Plan, type PlanConfig } from '@/planner/plan'
 import { GOAL_LABELS } from '@/planner/optimize'
 import { fmtClock, fmtPower, fmtRate } from '@/planner/format'
 
@@ -56,11 +56,6 @@ function setPurity(item: string, purity: Purity) {
   emit('update', { purity: { ...props.config.purity, [item]: purity } })
 }
 
-function setMaxClock(value: string) {
-  const n = Math.round(Number(value) * 10000) / 10000
-  if (Number.isFinite(n)) emit('update', { maxClock: Math.min(MAX_CLOCK, Math.max(100, n)) })
-}
-
 function revertRecipe(item: string) {
   const recipes = { ...props.config.recipes }
   delete recipes[item]
@@ -94,41 +89,29 @@ function revertRecipe(item: string) {
 
     <section class="options__section">
       <h2 class="options__heading">Clock speed</h2>
-      <label class="options__switch">
-        <input
-          type="checkbox"
-          :checked="config.overclock"
-          @change="emit('update', { overclock: ($event.target as HTMLInputElement).checked })"
-        />
-        <span class="options__switch-track" aria-hidden="true" />
-        <span>Overclocking (power shards)</span>
-      </label>
-      <div v-if="config.overclock" class="options__clock">
-        <input
-          type="range"
-          min="100"
-          :max="MAX_CLOCK"
-          step="5"
-          :value="config.maxClock"
-          aria-label="Max clock speed"
-          @input="setMaxClock(($event.target as HTMLInputElement).value)"
-        />
-        <label class="options__clock-value">
-          <input
-            type="number"
-            min="100"
-            :max="MAX_CLOCK"
-            step="any"
-            :value="config.maxClock"
-            aria-label="Max clock speed in percent"
-            @change="setMaxClock(($event.target as HTMLInputElement).value)"
-          />
-          %
-        </label>
-      </div>
+      <ClockSetting
+        label="Production machines"
+        :enabled="config.overclock"
+        :max-clock="config.maxClock"
+        :shards="plan.shardsProduction"
+        @enabled="(on) => emit('update', { overclock: on })"
+        @max-clock="(c) => emit('update', { maxClock: c })"
+      />
+      <ClockSetting
+        label="Extractors (miners, pumps)"
+        :enabled="config.extractOverclock"
+        :max-clock="config.extractMaxClock"
+        :shards="plan.shardsExtraction"
+        @enabled="(on) => emit('update', { extractOverclock: on })"
+        @max-clock="(c) => emit('update', { extractMaxClock: c })"
+      />
       <p class="options__note">
-        Full machines run at {{ fmtClock(maxClockOf(config)) }}. A step that doesn't fill its last machine gets it
-        underclocked, shown on that step.
+        Production machines run at {{ fmtClock(maxClockOf(config)) }}, extractors at
+        {{ fmtClock(extractMaxClockOf(config)) }}. A step that doesn't fill its last machine gets it underclocked, shown
+        on that step. Each raw resource uses as few extractors as possible, split to every line that needs it.
+      </p>
+      <p class="options__shards">
+        <strong>{{ plan.shards }}</strong> power shard{{ plan.shards === 1 ? '' : 's' }} needed in total
       </p>
     </section>
 
@@ -243,7 +226,7 @@ function revertRecipe(item: string) {
           <dt>Machines</dt>
           <dd>{{ plan.machines }}</dd>
         </div>
-        <div v-if="plan.shards">
+        <div>
           <dt>Power shards</dt>
           <dd>{{ plan.shards }}</dd>
         </div>
@@ -331,75 +314,16 @@ function revertRecipe(item: string) {
   font-variant-numeric: tabular-nums;
 }
 
-.options__switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
 
-.options__switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
 
-.options__switch-track {
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: 20px;
-  background: var(--color-surface-active);
-  border: 1px solid var(--color-border);
-  transition: background var(--transition-fast);
-}
 
-.options__switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  background: var(--color-text-secondary);
-  transition: transform var(--transition-fast);
-}
 
-.options__switch input:checked + .options__switch-track {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
 
-.options__switch input:checked + .options__switch-track::after {
-  background: var(--color-text-on-accent);
-  transform: translateX(16px);
-}
 
-.options__switch input:focus-visible + .options__switch-track {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
 
-.options__clock {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 
-.options__clock input[type='range'] {
-  flex: 1;
-  accent-color: var(--color-accent);
-}
 
-.options__clock-value {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 
-.options__clock-value input {
-  width: 72px;
-}
 
 .options input[type='number'],
 .options select {
@@ -588,6 +512,11 @@ function revertRecipe(item: string) {
 .options__icon-btn :deep(svg) {
   width: 14px;
   height: 14px;
+}
+
+.options__shards {
+  padding: 8px 10px;
+  background: var(--color-surface-hover);
 }
 
 .options__totals {

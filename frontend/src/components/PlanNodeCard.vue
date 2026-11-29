@@ -96,6 +96,9 @@ function onPick(e: MouseEvent) {
         <span class="card__clock">@ {{ fmtClock(g.clock) }}</span>
         <span class="card__note">{{ clockNote(g.clock) }}</span>
       </li>
+      <li v-if="(node.consumers ?? 0) > 1" class="card__line card__line--muted">
+        <span>Split to {{ node.consumers }} lines</span>
+      </li>
       <li v-for="b in node.byproducts" :key="b.item" class="card__line card__line--muted">
         <ItemIcon :id="b.item" :size="16" />
         <span>+ {{ fmtRate(b.rate) }} {{ itemName(b.item) }} (byproduct)</span>
