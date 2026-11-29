@@ -1,2 +1,156 @@
 # teaz_pro_satisfactory
+Teaz Satisfactory, at `https://satisfactory.teaz.pro`: a production planner
+for the game Satisfactory. Pick an item and get the whole production line as
+a horizontal tree, from the miners and extractors on the left to one fully
+loaded final machine on the right, with machine counts, clock speeds, power
+and power shards. Every user keeps their own library of saved lines.
 
+Monorepo: `frontend/` (Vue 3 + TypeScript) and `backend/` (Spring Boot, `pro.teaz:satisfactory`).
+
+Stack, conventions, style guide and color tokens shared by every Teaz app
+live in **`teaz_pro`**: start with `docs/TECH_STACK.md` there. This
+README only covers what is specific to this app.
+
+## How the planner works
+
+All calculation happens in the frontend (`frontend/src/planner/`); the
+backend only stores saved lines.
+
+- **`plan.ts`** builds the tree from a `PlanConfig` (target item, recipe per
+  item, clock settings, miner tier, node purities, input limits).
+  - **Pure tree:** an intermediate used by two consumers gets two separate
+    sub-chains, each in its own box.
+  - **Base rate:** one fully loaded final machine. That's 100%, or the max
+    clock when overclocking is on.
+  - **Machine split:** each step gets full machines at the max clock, plus at
+    most one partly loaded machine. That machine is underclocked and labelled
+    on its card; overclocked machines show their power shards.
+  - **Power:** `P × (clock/100)^1.321929`, the exponent from the game data.
+  - **Input limits:** leaf rates are linear in the output, so the whole line
+    scales to the tightest limit, up or down. That input is marked as the
+    bottleneck.
+  - **Recipe choice:** made per item, so it applies to every step making that
+    item. If a choice would loop back into its own branch (Unpackage Fuel
+    under Packaged Fuel), that step falls back to another recipe and says so.
+- **`optimize.ts`**, "Choose most efficient recipes": picks, for every item,
+  the recipe with the lowest cost per unit across its whole chain. Costs are
+  relaxed repeatedly until stable, like a shortest-path search. Three goals:
+  - **Fewest raw resources:** weighted by how scarce each resource is on the
+    map; water counts as free.
+  - **Fewest machines.**
+  - **Lowest power.**
+
+  Byproducts aren't credited, just as the tree doesn't feed them back.
+- **`layout.ts`** positions the tree. Card heights are computed from content,
+  with row heights mirrored in `PlanNodeCard.vue`. The root is anchored, so
+  recipe changes don't move the view.
+- Nitrogen comes from resource wells. The Resource Well Pressurizer's power
+  isn't counted, because it depends on the well; the Totals section says so.
+
+## Game data and icons
+
+- `frontend/src/data/gamedata.json` is generated from the game's own data
+  export (`CommunityResources/Docs/en-US.json` in the install folder): items,
+  recipes including every alternate, buildings and extractor rates. After a
+  game update:
+
+  ```sh
+  cd frontend
+  npm run gamedata            # default Steam path; or: npm run gamedata -- "<path>/en-US.json"
+  npm run icons               # downloads icons for new items only
+  ```
+
+- Icons in `frontend/public/icons/` (64 px, named by class name) come from
+  the [Satisfactory Wiki](https://satisfactory.wiki.gg), licensed
+  **CC BY-NC-SA 4.0**. The app credits them in the library panel, so keep
+  that credit. A wiki file named differently from the item goes into
+  `NAME_OVERRIDES` in `scripts/icons.mjs`.
+
+## Running locally
+
+```sh
+cd backend && ./mvnw spring-boot:run
+cd frontend && npm run dev
+```
+
+Or use the IntelliJ run configs in `.idea/runConfigurations/`:
+**Backend (Spring Boot)**, **Frontend (npm run dev)** and
+**Run All (Frontend + Backend)**. Locally, auth is mocked on both sides, so
+no Keycloak is needed. The Vite dev server forwards `/api/*` to the backend
+on `localhost:8080`, the same routing as in production.
+
+- **No database install:** the backend uses a file-based H2 database in
+  PostgreSQL mode (`backend/data/`, gitignored). Delete that folder for a
+  fresh start.
+- Backend port 8080 is also the default for other Teaz apps: only one of them
+  can run locally at a time.
+
+## Shared UI
+
+`TopBar`, `useTheme()`, the theme tokens and every other shared component
+come from **`teaz_pro_ui`** (`@teeetime/teaz-pro-ui`, pinned to a tag in
+`frontend/package.json`). See `teaz_pro/docs/UI_LIBRARY.md`.
+
+## Auth
+
+- Frontend `frontend/src/auth/`: Keycloak (`.env.production`: `auth.teaz.pro`,
+  realm `teazpro`, client `satisfactory`) in builds, mock user in `npm run dev`.
+- Backend `backend/src/main/java/pro/teaz/satisfactory/security/`: Bearer JWT
+  required with the `prod` profile, everything permitted otherwise.
+  `CurrentUser` gives the owner of a request: the JWT `sub`.
+
+Keycloak client setup: see the Auth section in `teaz_pro/docs/TECH_STACK.md`.
+
+## API
+
+All endpoints only see the calling user's own lines; another user's line
+answers 404.
+
+| Method | Path | What |
+| ------ | ---- | ---- |
+| GET | `/api/lines` | The user's lines (id, name, item, updatedAt), newest first. |
+| GET | `/api/lines/{id}` | One line with its `config`. |
+| POST | `/api/lines` | `{ name, config }` → saved line. `config.item` is required. |
+| PUT | `/api/lines/{id}` | `{ name, config }` → overwrite. |
+| DELETE | `/api/lines/{id}` | Delete. |
+
+`config` is stored as opaque JSON (`PlanConfig` in `frontend/src/planner/plan.ts`).
+Keep it backwards compatible: it lives in users' libraries. `normalizeConfig()`
+fills in fields that older saves lack.
+
+## Database
+
+The app uses the shared Postgres server on the VPS (`/opt/teazpro/postgres`),
+reached over the external Docker network `db`. It has its **own database
+`satisfactory` and own user `satisfactory`**. Schema: Flyway migrations in
+`backend/src/main/resources/db/migration`; Hibernate never changes it.
+
+## Deployment
+
+Once, on the Postgres server, in `/opt/teazpro/postgres` (replace the
+password with a long random one, e.g. `openssl rand -hex 24`):
+
+```sh
+docker compose exec postgres psql -U postgres -c "CREATE ROLE satisfactory WITH LOGIN PASSWORD '<password>';"
+docker compose exec postgres psql -U postgres -c "CREATE DATABASE satisfactory OWNER satisfactory;"
+docker compose exec postgres psql -U postgres -c "REVOKE ALL ON DATABASE satisfactory FROM PUBLIC;"
+```
+
+Then `.env` next to `compose.yml` (gitignored):
+
+```sh
+SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/satisfactory
+SPRING_DATASOURCE_USERNAME=satisfactory
+SPRING_DATASOURCE_PASSWORD=<the password given to the satisfactory role>
+```
+
+And, as for every app:
+
+```sh
+git pull && docker compose up -d --build
+```
+
+`compose.yml` routes `satisfactory.teaz.pro` to the frontend (nginx) and
+`satisfactory.teaz.pro/api/*` to the backend, via the shared Traefik
+(network `proxy`, cert resolver `le`). The backend also joins the external
+network `db` for Postgres.
