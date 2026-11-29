@@ -99,7 +99,8 @@ export interface MachineGroup {
   clock: number
 }
 
-export type NodeKind = 'recipe' | 'extract' | 'external'
+/** 'byproduct': an output card for a byproduct the player has to deal with (sink, store, use). */
+export type NodeKind = 'recipe' | 'extract' | 'external' | 'byproduct'
 
 export interface PlanNode {
   /** Stable within one plan: the path of child indices from the root ("0.2.1"). */
@@ -121,6 +122,8 @@ export interface PlanNode {
   children: PlanNode[]
   /** Extraction groups only: how many lines its output is split to. */
   consumers?: number
+  /** Byproduct outputs only: how many steps produce it. */
+  sources?: number
   /**
    * The chosen recipe would loop back to an item this branch is already
    * making (e.g. Unpackage Fuel under Packaged Fuel), so another one is used.
@@ -156,7 +159,13 @@ export interface Plan {
   baseRate: number
   leaves: LeafTotal[]
   buildings: BuildingTotal[]
+  /** Byproducts in total, per minute, largest first. */
   byproducts: { item: string; rate: number }[]
+  /**
+   * The same as output cards, shown next to the final product: everything the
+   * line makes besides the product, which has to be sunk, stored or used.
+   */
+  byproductOutputs: PlanNode[]
   power: number
   /** Power shards: production machines, extractors, both. */
   shardsProduction: number
@@ -282,7 +291,7 @@ function walk(node: PlanNode, visit: (n: PlanNode) => void) {
 function leafTotals(root: PlanNode): Map<string, { rate: number; kind: 'extract' | 'external' }> {
   const totals = new Map<string, { rate: number; kind: 'extract' | 'external' }>()
   walk(root, (n) => {
-    if (n.kind === 'recipe') return
+    if (n.kind !== 'extract' && n.kind !== 'external') return
     const t = totals.get(n.item) ?? { rate: 0, kind: n.kind }
     t.rate += n.rate
     totals.set(n.item, t)
@@ -338,6 +347,7 @@ export function buildPlan(config: PlanConfig): Plan {
 
   const buildings = new Map<string, BuildingTotal>()
   const byproducts = new Map<string, number>()
+  const byproductSources = new Map<string, number>()
   let power = 0
   let shardsProduction = 0
   let shardsExtraction = 0
@@ -357,7 +367,10 @@ export function buildPlan(config: PlanConfig): Plan {
     if (n.kind === 'extract') return
     nodes++
     shardsProduction += n.shards
-    for (const b of n.byproducts) byproducts.set(b.item, (byproducts.get(b.item) ?? 0) + b.rate)
+    for (const b of n.byproducts) {
+      byproducts.set(b.item, (byproducts.get(b.item) ?? 0) + b.rate)
+      byproductSources.set(b.item, (byproductSources.get(b.item) ?? 0) + 1)
+    }
     count(n, maxClockOf(config))
   })
   for (const g of extraction) {
@@ -366,6 +379,8 @@ export function buildPlan(config: PlanConfig): Plan {
     count(g, extractMaxClockOf(config))
   }
 
+  const byproductList = [...byproducts].map(([item, rate]) => ({ item, rate })).sort((a, b) => b.rate - a.rate)
+
   return {
     root,
     extraction,
@@ -373,7 +388,21 @@ export function buildPlan(config: PlanConfig): Plan {
     baseRate,
     leaves,
     buildings: [...buildings.values()].sort((a, b) => b.count - a.count),
-    byproducts: [...byproducts].map(([item, rate]) => ({ item, rate })).sort((a, b) => b.rate - a.rate),
+    byproducts: byproductList,
+    byproductOutputs: byproductList.map((b) => ({
+      key: `byproduct:${b.item}`,
+      item: b.item,
+      rate: b.rate,
+      kind: 'byproduct' as const,
+      machines: [],
+      machineCount: 0,
+      power: 0,
+      shards: 0,
+      inputs: [],
+      byproducts: [],
+      children: [],
+      sources: byproductSources.get(b.item),
+    })),
     power,
     shardsProduction,
     shardsExtraction,
@@ -405,6 +434,14 @@ function extractionGroup(item: string, rate: number, config: PlanConfig, root: P
     children: [],
     consumers,
   }
+}
+
+/** What to do with a byproduct: solids can go to the AWESOME Sink, fluids can't. */
+export function byproductHint(item: string, rate: number): string {
+  const it = game.items[item]
+  if (!it) return 'Sink, store or use it'
+  if (it.form !== 'solid') return 'Fluid: store, package or use it'
+  return it.sink ? `Sink it (${Math.round(it.sink * rate).toLocaleString('en-US')} points/min) or use it` : 'Store or use it'
 }
 
 /** Items that appear as a recipe node anywhere in the plan. */

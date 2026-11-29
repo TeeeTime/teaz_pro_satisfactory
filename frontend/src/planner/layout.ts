@@ -8,6 +8,9 @@
  * extraction group, placed in a column left of the whole tree, level with
  * the lines it feeds, with a split edge to each of them.
  *
+ * Byproducts get output cards like the final product, in its column (above
+ * or below it, near the steps making them), with an edge from each source.
+ *
  * Coordinates are anchored at the root (x = 0, vertical center y = 0), so a
  * recipe change that reshapes the tree doesn't move the view.
  */
@@ -31,7 +34,8 @@ export function cardHeight(node: PlanNode): number {
     node.byproducts.length +
     (node.loopFallback ? 1 : 0) +
     ((node.consumers ?? 0) > 1 ? 1 : 0) + // "split to N lines"
-    (node.kind === 'external' ? 0 : 1) // power
+    ((node.sources ?? 0) > 1 ? 1 : 0) + // "from N steps"
+    (node.kind === 'external' ? 0 : 1) // power, or the byproduct's "what to do" hint
   // + 2: the 1px border on both sides (border-box).
   return ROW.padding * 2 + ROW.header + ROW.recipe + lines * ROW.line + 2
 }
@@ -56,6 +60,8 @@ export interface Edge {
   y2: number
   /** Split from an extraction group: the label sits at the consumer's end. */
   split?: boolean
+  /** From a step to a byproduct output card. */
+  byproduct?: boolean
 }
 
 export interface TreeLayout {
@@ -64,7 +70,7 @@ export interface TreeLayout {
   bounds: { minX: number; minY: number; maxX: number; maxY: number }
 }
 
-export function layoutTree(root: PlanNode, extraction: PlanNode[]): TreeLayout {
+export function layoutTree(root: PlanNode, extraction: PlanNode[], byproducts: PlanNode[] = []): TreeLayout {
   const nodes: LaidOutNode[] = []
   const edges: Edge[] = []
   const subtreeHeight = new Map<PlanNode, number>()
@@ -161,7 +167,61 @@ export function layoutTree(root: PlanNode, extraction: PlanNode[]): TreeLayout {
     })
   }
 
+  placeByproducts(nodes, edges, byproducts)
   return { nodes, edges, bounds: boundsOf(nodes) }
+}
+
+/**
+ * Byproduct output cards in the final product's column: each wants to sit
+ * level with the steps making it; those wanting to be above the product
+ * stack upwards from it, the rest downwards.
+ */
+function placeByproducts(nodes: LaidOutNode[], edges: Edge[], byproducts: PlanNode[]) {
+  const rootCard = nodes[0]
+  if (!rootCard || !byproducts.length) return
+  const treeCards = nodes.filter((n) => n.node.kind === 'recipe')
+  const wanted = byproducts.map((b) => {
+    const sources = treeCards.filter((n) => n.node.byproducts.some((x) => x.item === b.item))
+    const height = cardHeight(b)
+    const center = sources.length
+      ? sources.reduce((s, n) => s + n.y + n.height - 16, 0) / sources.length
+      : rootCard.y + rootCard.height
+    return { b, sources, height, center }
+  })
+  const rootCenter = rootCard.y + rootCard.height / 2
+  const placed: { laid: LaidOutNode; sources: LaidOutNode[] }[] = []
+
+  const below = wanted.filter((w) => w.center >= rootCenter).sort((a, b) => a.center - b.center)
+  let bottom = rootCard.y + rootCard.height
+  for (const w of below) {
+    const y = Math.max(w.center - w.height / 2, bottom + GAP_Y)
+    bottom = y + w.height
+    placed.push({ laid: { node: w.b, x: rootCard.x, y, width: CARD_WIDTH, height: w.height }, sources: w.sources })
+  }
+  const above = wanted.filter((w) => w.center < rootCenter).sort((a, b) => b.center - a.center)
+  let top = rootCard.y
+  for (const w of above) {
+    const y = Math.min(w.center - w.height / 2, top - GAP_Y - w.height)
+    top = y
+    placed.push({ laid: { node: w.b, x: rootCard.x, y, width: CARD_WIDTH, height: w.height }, sources: w.sources })
+  }
+
+  for (const { laid, sources } of placed) {
+    nodes.push(laid)
+    sources.forEach((src, i) => {
+      edges.push({
+        key: `${src.node.key}>${laid.node.item}`,
+        item: laid.node.item,
+        rate: src.node.byproducts.find((x) => x.item === laid.node.item)!.rate,
+        // Leaves the step low on its right side, below its main output.
+        x1: src.x + src.width,
+        y1: src.y + src.height - 16,
+        x2: laid.x,
+        y2: laid.y + 16 + ((laid.height - 32) * (i + 1)) / (sources.length + 1),
+        byproduct: true,
+      })
+    })
+  }
 }
 
 function boundsOf(nodes: LaidOutNode[]) {

@@ -16,6 +16,7 @@ import type { PlanNode } from '@/planner/plan'
 const props = defineProps<{
   root: PlanNode
   extraction: PlanNode[]
+  byproducts: PlanNode[]
   maxClock: number
   extractMaxClock: number
   purity: Record<string, string>
@@ -24,7 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ pickRecipe: [node: PlanNode, anchor: DOMRect] }>()
 
-const layout = computed(() => layoutTree(props.root, props.extraction))
+const layout = computed(() => layoutTree(props.root, props.extraction, props.byproducts))
 
 const viewport = ref<HTMLElement>()
 const view = ref({ x: 0, y: 0, k: 1 })
@@ -159,8 +160,15 @@ function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string
     <div class="canvas__layer" :style="{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }">
       <svg class="canvas__edges" aria-hidden="true">
         <g v-for="e in layout.edges" :key="e.key">
-          <path :d="edgePath(e)" class="canvas__edge" :class="{ 'canvas__edge--fluid': isFluid(e.item) }" />
+          <path
+            :d="edgePath(e)"
+            class="canvas__edge"
+            :class="{ 'canvas__edge--fluid': isFluid(e.item), 'canvas__edge--byproduct': e.byproduct }"
+          />
           <text v-if="e.split" :x="e.x2 - 8" :y="e.y2 - 5" text-anchor="end" class="canvas__label">
+            {{ fmtRate(e.rate) }}/min
+          </text>
+          <text v-else-if="e.byproduct" :x="e.x1 + 8" :y="e.y1 + 14" class="canvas__label canvas__label--byproduct">
             {{ fmtRate(e.rate) }}/min
           </text>
           <text v-else :x="e.x1 + 8" :y="e.y1 - 6" class="canvas__label">{{ fmtRate(e.rate) }}/min</text>
@@ -242,6 +250,16 @@ function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string
   stroke: var(--color-accent);
   stroke-dasharray: 6 4;
   opacity: 0.9;
+}
+
+/* Byproducts: something to take care of. */
+.canvas__edge--byproduct {
+  stroke: var(--color-content-orange);
+  opacity: 0.9;
+}
+
+.canvas__label--byproduct {
+  fill: var(--color-content-orange);
 }
 
 .canvas__label {

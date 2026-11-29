@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { Icon } from '@teeetime/teaz-pro-ui'
 import ItemIcon from './ItemIcon.vue'
 import { buildingName, game, itemName, unit, hasPurity } from '@/planner/gameData'
-import { shardsFor, type PlanNode } from '@/planner/plan'
+import { byproductHint, shardsFor, type PlanNode } from '@/planner/plan'
 import { fmtClock, fmtPower, fmtRate } from '@/planner/format'
 
 /*
@@ -30,6 +30,7 @@ const recipeLabel = computed(() => {
     return `${buildingName(n.building!)}${where}`
   }
   if (n.kind === 'external') return 'External input'
+  if (n.kind === 'byproduct') return 'Byproduct output'
   return recipe.value!.name
 })
 
@@ -53,6 +54,7 @@ function onPick(e: MouseEvent) {
       'card--group': multiple,
       'card--root': isRoot,
       'card--external': node.kind === 'external',
+      'card--byproduct': node.kind === 'byproduct',
     }"
   >
     <header class="card__header">
@@ -67,7 +69,7 @@ function onPick(e: MouseEvent) {
     </header>
 
     <button
-      v-if="node.kind !== 'external'"
+      v-if="node.kind === 'recipe' || node.kind === 'extract'"
       type="button"
       class="card__recipe"
       :title="`Change the recipe for ${itemName(node.item)}`"
@@ -80,7 +82,7 @@ function onPick(e: MouseEvent) {
       <Icon name="chevron-down" class="card__chevron" />
     </button>
     <div v-else class="card__recipe card__recipe--static">
-      <Icon name="external" class="card__chevron" />
+      <Icon :name="node.kind === 'byproduct' ? 'arrow-up' : 'external'" class="card__chevron" />
       <span class="card__recipe-name">{{ recipeLabel }}</span>
     </div>
 
@@ -96,6 +98,12 @@ function onPick(e: MouseEvent) {
         <span class="card__clock">@ {{ fmtClock(g.clock) }}</span>
         <span class="card__note">{{ clockNote(g.clock) }}</span>
       </li>
+      <li v-if="(node.sources ?? 0) > 1" class="card__line card__line--muted">
+        <span>From {{ node.sources }} steps</span>
+      </li>
+      <li v-if="node.kind === 'byproduct'" class="card__line card__line--hint">
+        <span>{{ byproductHint(node.item, node.rate) }}</span>
+      </li>
       <li v-if="(node.consumers ?? 0) > 1" class="card__line card__line--muted">
         <span>Split to {{ node.consumers }} lines</span>
       </li>
@@ -106,7 +114,7 @@ function onPick(e: MouseEvent) {
       <li v-if="node.loopFallback" class="card__line card__line--warn">
         {{ game.recipes[node.loopFallback.chosen]?.name ?? 'Chosen recipe' }} would loop here
       </li>
-      <li v-if="node.kind !== 'external'" class="card__line card__line--muted">
+      <li v-if="node.kind === 'recipe' || node.kind === 'extract'" class="card__line card__line--muted">
         <span>{{ fmtPower(node.power) }}</span>
         <span v-if="node.shards">· {{ node.shards }} power shard{{ node.shards === 1 ? '' : 's' }}</span>
       </li>
@@ -139,6 +147,15 @@ function onPick(e: MouseEvent) {
 
 .card--root {
   border-color: var(--color-accent);
+}
+
+/* A byproduct output: like the final product, but something still to deal with. */
+.card--byproduct {
+  border-color: var(--color-content-orange);
+}
+
+.card__line--hint {
+  color: var(--color-content-orange);
 }
 
 .card--external {

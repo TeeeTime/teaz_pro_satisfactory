@@ -221,6 +221,7 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
             v-if="plan && config"
             :root="plan.root"
             :extraction="plan.extraction"
+            :byproducts="plan.byproductOutputs"
             :max-clock="maxClockOf(config)"
             :extract-max-clock="extractMaxClockOf(config)"
             :purity="config.purity"

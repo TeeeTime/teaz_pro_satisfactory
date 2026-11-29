@@ -27,6 +27,11 @@ backend only stores saved lines.
     recipe, Unpackage Water) stays a normal per-line step.
   - **Base rate:** one fully loaded final machine. That's 100%, or the max
     clock when overclocking is on.
+  - **Byproduct outputs:** each byproduct the line makes (Heavy Oil Residue
+    from Plastic, ...) gets an output card in the final product's column, with
+    its total rate and an edge from every step making it, plus what to do with
+    it: sink it (with points/min), or for fluids store, package or use it. The
+    Output section lists them too.
   - **Two overclock switches:** production machines (`overclock`, `maxClock`)
     and extractors (`extractOverclock`, `extractMaxClock`), each with its own
     max clock. Power shards are counted per switch and in total. Saves from

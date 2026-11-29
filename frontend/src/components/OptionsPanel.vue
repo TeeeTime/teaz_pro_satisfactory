@@ -15,7 +15,7 @@ import {
   type MinerId,
   type Purity,
 } from '@/planner/gameData'
-import { extractMaxClockOf, itemsInPlan, maxClockOf, type Goal, type Plan, type PlanConfig } from '@/planner/plan'
+import { byproductHint, extractMaxClockOf, itemsInPlan, maxClockOf, type Goal, type Plan, type PlanConfig } from '@/planner/plan'
 import { GOAL_LABELS } from '@/planner/optimize'
 import { fmtClock, fmtPower, fmtRate } from '@/planner/format'
 
@@ -85,6 +85,19 @@ function revertRecipe(item: string) {
         Final step:
         <span v-for="(g, i) in finalMachines" :key="i">{{ i ? ' + ' : '' }}{{ g.count }} @ {{ fmtClock(g.clock) }}</span>.
       </p>
+      <template v-if="plan.byproducts.length">
+        <h3 class="options__subheading">Byproduct outputs to take care of</h3>
+        <ul class="options__list">
+          <li v-for="b in plan.byproducts" :key="b.item" class="options__byproduct">
+            <ItemIcon :id="b.item" :size="28" />
+            <span class="options__list-text">
+              <span class="options__byproduct-name">{{ itemName(b.item) }}</span>
+              <span class="options__byproduct-hint">{{ byproductHint(b.item, b.rate) }}</span>
+            </span>
+            <span class="options__byproduct-rate">{{ fmtRate(b.rate) }} {{ unit(b.item) }}</span>
+          </li>
+        </ul>
+      </template>
     </section>
 
     <section class="options__section">
@@ -240,16 +253,6 @@ function revertRecipe(item: string) {
           </span>
         </li>
       </ul>
-      <template v-if="plan.byproducts.length">
-        <h3 class="options__subheading">Byproducts</h3>
-        <ul class="options__list">
-          <li v-for="b in plan.byproducts" :key="b.item" class="options__list-row">
-            <ItemIcon :id="b.item" :size="20" />
-            <span class="options__list-text">{{ itemName(b.item) }}</span>
-            <span class="options__list-meta">{{ fmtRate(b.rate) }} {{ unit(b.item) }}</span>
-          </li>
-        </ul>
-      </template>
       <p v-if="usesNitrogenWells" class="options__note">
         Nitrogen comes from resource wells: add a Resource Well Pressurizer per well (150 MW, not included above).
       </p>
@@ -517,6 +520,32 @@ function revertRecipe(item: string) {
 .options__shards {
   padding: 8px 10px;
   background: var(--color-surface-hover);
+}
+
+.options__byproduct {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--color-content-orange);
+  background: var(--color-surface-hover);
+}
+
+.options__byproduct-name {
+  display: block;
+  font-weight: 600;
+}
+
+.options__byproduct-hint {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.options__byproduct-rate {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .options__totals {
