@@ -48,6 +48,12 @@ function setLimit(item: string, value: string) {
   emit('update', { limits })
 }
 
+/** Empty or zero goes back to one fully loaded final machine. */
+function setTarget(value: string) {
+  const n = Number(value.replace(',', '.'))
+  emit('update', { target: value.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined })
+}
+
 function clearLimits() {
   emit('update', { limits: {} })
 }
@@ -69,19 +75,41 @@ function revertRecipe(item: string) {
       <h2 class="options__heading">Output</h2>
       <div class="options__output">
         <ItemIcon :id="config.item" :size="40" />
-        <div>
+        <div class="options__output-main">
           <div class="options__output-name">{{ itemName(config.item) }}</div>
-          <div class="options__output-rate">{{ fmtRate(plan.rate) }} {{ unit(config.item) }}</div>
+          <label class="options__target">
+            <input
+              type="number"
+              min="0"
+              step="any"
+              inputmode="decimal"
+              :value="+plan.rate.toFixed(4)"
+              :aria-label="`Wanted ${itemName(config.item)} per minute`"
+              @change="setTarget(($event.target as HTMLInputElement).value)"
+              @keydown.enter="($event.target as HTMLInputElement).blur()"
+            />
+            <span>{{ unit(config.item) }}</span>
+          </label>
         </div>
       </div>
       <p class="options__note">
-        <template v-if="bottleneck">
+        <template v-if="plan.target !== undefined && bottleneck">
+          Wanted {{ fmtRate(plan.target) }} {{ unit(config.item) }}, but the available
+          {{ itemName(bottleneck.item) }} ({{ fmtRate(bottleneck.limit!) }} {{ unit(bottleneck.item) }}) only allows
+          this.
+        </template>
+        <template v-else-if="plan.target !== undefined">Set to {{ fmtRate(plan.target) }} {{ unit(config.item) }}.</template>
+        <template v-else-if="bottleneck">
           Scaled to the available {{ itemName(bottleneck.item) }} ({{ fmtRate(bottleneck.limit!) }}
           {{ unit(bottleneck.item) }}).
         </template>
         <template v-else>
-          Based on one fully loaded final machine ({{ fmtRate(plan.baseRate) }} {{ unit(config.item) }}).
+          Based on one fully loaded final machine ({{ fmtRate(plan.baseRate) }} {{ unit(config.item) }}). Type a rate
+          to scale the line.
         </template>
+        <button v-if="plan.target !== undefined" type="button" class="options__link" @click="setTarget('')">
+          Back to one machine
+        </button>
         Final step:
         <span v-for="(g, i) in finalMachines" :key="i">{{ i ? ' + ' : '' }}{{ g.count }} @ {{ fmtClock(g.clock) }}</span>.
       </p>
@@ -121,7 +149,12 @@ function revertRecipe(item: string) {
       <p class="options__note">
         Production machines run at {{ fmtClock(maxClockOf(config)) }}, extractors at
         {{ fmtClock(extractMaxClockOf(config)) }}. A step that doesn't fill its last machine gets it underclocked, shown
-        on that step. Each raw resource uses as few extractors as possible, split to every line that needs it.
+        on that step. Each raw resource uses as few extractors as possible, split to every line that needs it. Click a
+        step's clock in the tree to give just that step its own speed.
+      </p>
+      <p v-if="plan.clockOverrides" class="options__note options__heading-row">
+        <span>{{ plan.clockOverrides }} step{{ plan.clockOverrides === 1 ? '' : 's' }} with their own clock speed</span>
+        <button type="button" class="options__link" @click="emit('update', { clocks: {} })">Reset</button>
       </p>
       <p class="options__shards">
         <strong>{{ plan.shards }}</strong> power shard{{ plan.shards === 1 ? '' : 's' }} needed in total
@@ -311,12 +344,26 @@ function revertRecipe(item: string) {
   font-weight: 600;
 }
 
-.options__output-rate {
-  font-size: 1.25rem;
+.options__output-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.options__target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+}
+
+.options .options__target input {
+  width: 130px;
+  height: 36px;
+  font-size: 1.15rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-
 
 
 

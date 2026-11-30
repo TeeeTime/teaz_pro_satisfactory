@@ -6,6 +6,7 @@ import { useAuth } from '@/auth'
 import ItemSearch from '@/components/ItemSearch.vue'
 import TreeCanvas from '@/components/TreeCanvas.vue'
 import RecipePicker from '@/components/RecipePicker.vue'
+import ClockPicker from '@/components/ClockPicker.vue'
 import OptionsPanel from '@/components/OptionsPanel.vue'
 import LibraryPanel from '@/components/LibraryPanel.vue'
 import ItemIcon from '@/components/ItemIcon.vue'
@@ -94,6 +95,19 @@ function chooseRecipe(recipe: string) {
   else recipes[item] = recipe
   update({ recipes })
   picking.value = null
+}
+
+// --- per-step clock speed
+const clocking = ref<{ node: PlanNode; anchor: DOMRect } | null>(null)
+
+/** `null` puts the step back on the line's clock. */
+function chooseClock(clock: number | null) {
+  if (!config.value || !clocking.value) return
+  const clocks = { ...config.value.clocks }
+  if (clock === null) delete clocks[clocking.value.node.clockKey]
+  else clocks[clocking.value.node.clockKey] = clock
+  update({ clocks })
+  clocking.value = null
 }
 
 // --- library
@@ -222,17 +236,16 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
             :root="plan.root"
             :extraction="plan.extraction"
             :byproducts="plan.byproductOutputs"
-            :max-clock="maxClockOf(config)"
-            :extract-max-clock="extractMaxClockOf(config)"
             :purity="config.purity"
             :fit-key="`${fitKey}`"
             @pick-recipe="(node, anchor) => (picking = { node, anchor })"
+            @pick-clock="(node, anchor) => (clocking = { node, anchor })"
           />
           <div v-else class="planner__empty">
             <h1 class="planner__empty-title">Plan a production line</h1>
             <p>
               Search an item above. You get every machine from the miners to one fully loaded final machine, and can
-              switch recipes, clock speeds and input limits.
+              set the output rate and switch recipes, clock speeds and input limits.
             </p>
             <div class="planner__examples">
               <button v-for="id in EXAMPLES" :key="id" type="button" class="planner__example" @click="selectItem(id)">
@@ -263,6 +276,16 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
       :anchor="picking.anchor"
       @select="chooseRecipe"
       @close="picking = null"
+    />
+
+    <ClockPicker
+      v-if="clocking && config"
+      :key="clocking.node.clockKey"
+      :node="clocking.node"
+      :line-clock="clocking.node.kind === 'extract' ? extractMaxClockOf(config) : maxClockOf(config)"
+      :anchor="clocking.anchor"
+      @select="chooseClock"
+      @close="clocking = null"
     />
   </div>
 </template>

@@ -13,12 +13,17 @@ import { fmtClock, fmtPower, fmtRate } from '@/planner/format'
  */
 const props = defineProps<{
   node: PlanNode
-  maxClock: number
   purity?: string
   isRoot: boolean
 }>()
 
-const emit = defineEmits<{ pickRecipe: [node: PlanNode, anchor: DOMRect] }>()
+const emit = defineEmits<{
+  pickRecipe: [node: PlanNode, anchor: DOMRect]
+  pickClock: [node: PlanNode, anchor: DOMRect]
+}>()
+
+/** The clock a full machine of this step runs at. */
+const maxClock = computed(() => props.node.clock)
 
 const recipe = computed(() => (props.node.recipe ? game.recipes[props.node.recipe] : undefined))
 const multiple = computed(() => props.node.machineCount > 1)
@@ -35,8 +40,9 @@ const recipeLabel = computed(() => {
 })
 
 function clockNote(clock: number): string {
-  if (Math.abs(clock - props.maxClock) < 1e-6) {
-    return clock > 100 ? `${shardsFor(clock)} shard${shardsFor(clock) === 1 ? '' : 's'} each` : 'full load'
+  if (Math.abs(clock - maxClock.value) < 1e-6) {
+    if (clock > 100) return `${shardsFor(clock)} shard${shardsFor(clock) === 1 ? '' : 's'} each`
+    return clock < 100 - 1e-6 ? 'underclocked' : 'full load'
   }
   if (clock < 100 - 1e-6) return 'underclocked'
   return `partly loaded · ${shardsFor(clock)} shard${shardsFor(clock) === 1 ? '' : 's'}`
@@ -44,6 +50,10 @@ function clockNote(clock: number): string {
 
 function onPick(e: MouseEvent) {
   emit('pickRecipe', props.node, (e.currentTarget as HTMLElement).getBoundingClientRect())
+}
+
+function onPickClock(e: MouseEvent) {
+  emit('pickClock', props.node, (e.currentTarget as HTMLElement).getBoundingClientRect())
 }
 </script>
 
@@ -117,6 +127,21 @@ function onPick(e: MouseEvent) {
       <li v-if="node.kind === 'recipe' || node.kind === 'extract'" class="card__line card__line--muted">
         <span>{{ fmtPower(node.power) }}</span>
         <span v-if="node.shards">· {{ node.shards }} power shard{{ node.shards === 1 ? '' : 's' }}</span>
+        <button
+          type="button"
+          class="card__clock-btn"
+          :class="{ 'is-override': node.clockOverride }"
+          :title="
+            node.clockOverride
+              ? `This step runs at its own ${fmtClock(node.clock)}; click to change`
+              : `Set a clock speed for just this step`
+          "
+          @click="onPickClock"
+          @pointerdown.stop
+        >
+          <Icon name="pencil" />
+          {{ fmtClock(node.clock) }}
+        </button>
       </li>
     </ul>
   </article>
@@ -296,5 +321,41 @@ function onPick(e: MouseEvent) {
 
 .card__line--warn {
   color: var(--color-content-red);
+}
+
+/* Per-step clock speed: subtle until it's set, then accented. */
+.card__clock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.card__clock-btn:hover,
+.card__clock-btn:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+
+.card__clock-btn.is-override {
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-weight: 600;
+}
+
+.card__clock-btn :deep(svg) {
+  width: 11px;
+  height: 11px;
 }
 </style>

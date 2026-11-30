@@ -17,13 +17,14 @@ const props = defineProps<{
   root: PlanNode
   extraction: PlanNode[]
   byproducts: PlanNode[]
-  maxClock: number
-  extractMaxClock: number
   purity: Record<string, string>
   fitKey: string
 }>()
 
-const emit = defineEmits<{ pickRecipe: [node: PlanNode, anchor: DOMRect] }>()
+const emit = defineEmits<{
+  pickRecipe: [node: PlanNode, anchor: DOMRect]
+  pickClock: [node: PlanNode, anchor: DOMRect]
+}>()
 
 const layout = computed(() => layoutTree(props.root, props.extraction, props.byproducts))
 
@@ -178,11 +179,11 @@ function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string
         v-for="n in layout.nodes"
         :key="n.node.key"
         :node="n.node"
-        :max-clock="n.node.kind === 'extract' ? extractMaxClock : maxClock"
         :purity="purity[n.node.item]"
         :is-root="n.node === root || (root.kind === 'extract' && n.node.item === root.item)"
         :style="{ left: `${n.x}px`, top: `${n.y}px`, width: `${n.width}px`, height: `${n.height}px` }"
         @pick-recipe="(node, anchor) => emit('pickRecipe', node, anchor)"
+        @pick-clock="(node, anchor) => emit('pickClock', node, anchor)"
       />
     </div>
 

@@ -25,8 +25,9 @@ backend only stores saved lines.
     Its output is split to every line that needs it, and the group sits in a
     column left of the tree. A raw resource made by a recipe (a Converter
     recipe, Unpackage Water) stays a normal per-line step.
-  - **Base rate:** one fully loaded final machine. That's 100%, or the max
-    clock when overclocking is on.
+  - **Output rate:** the `target` per minute typed in the Output section, or
+    without one the base rate: one fully loaded final machine (100%, or the
+    max clock when overclocking is on). Everything scales with it.
   - **Byproduct outputs:** each byproduct the line makes (Heavy Oil Residue
     from Plastic, ...) gets an output card in the final product's column, with
     its total rate and an edge from every step making it, plus what to do with
@@ -36,13 +37,18 @@ backend only stores saved lines.
     and extractors (`extractOverclock`, `extractMaxClock`), each with its own
     max clock. Power shards are counted per switch and in total. Saves from
     before the split use their one setting for both.
+  - **Per-step clock:** any step (one machine group, or an extraction group)
+    can run at its own clock, 1-250%, set from the clock button on its card.
+    Stored in `clocks`, keyed by the step's item path from the root
+    (`"<root>><input>>..."`, or `"extract:<item>"`), so it survives recipe
+    changes elsewhere in the line.
   - **Machine split:** each step gets full machines at the max clock, plus at
     most one partly loaded machine. That machine is underclocked and labelled
     on its card; overclocked machines show their power shards.
   - **Power:** `P × (clock/100)^1.321929`, the exponent from the game data.
   - **Input limits:** leaf rates are linear in the output, so the whole line
     scales to the tightest limit, up or down. That input is marked as the
-    bottleneck.
+    bottleneck. With a target set, limits only scale the line down.
   - **Recipe choice:** made per item, so it applies to every step making that
     item. If a choice would loop back into its own branch (Unpackage Fuel
     under Packaged Fuel), that step falls back to another recipe and says so.

@@ -7,9 +7,13 @@
  * only marks where they're needed, and each resource gets one shared
  * extraction group (as few extractors as possible) whose output is split to
  * those lines. A raw resource made by a recipe (Converter, Unpackage Water)
- * stays a normal per-line step. Rates are per minute. The base rate is one
- * fully loaded final machine (at the max clock when overclocking is on);
- * input limits then scale the whole line to the tightest of them.
+ * stays a normal per-line step. Rates are per minute. The output is either
+ * the user's target rate or, without one, one fully loaded final machine (at
+ * the max clock when overclocking is on). Input limits scale the line to the
+ * tightest of them; with a target they only ever scale it down.
+ *
+ * Every step (one machine group) can override the line's clock speed; those
+ * overrides are keyed by the step's item path, see `clockKey`.
  */
 import {
   CRUDE_OIL,
@@ -55,6 +59,10 @@ export interface PlanConfig {
   /** Available input per leaf item (raw resource or external input), per minute. */
   limits: Record<string, number>
   goal: Goal
+  /** Wanted output per minute; missing = one fully loaded final machine. */
+  target?: number
+  /** Clock speed in percent per step, by `clockKey`, where it differs from the line's. */
+  clocks?: Record<string, number>
 }
 
 export function newConfig(item: string, previous?: PlanConfig): PlanConfig {
@@ -71,6 +79,8 @@ export function newConfig(item: string, previous?: PlanConfig): PlanConfig {
     purity: previous ? { ...previous.purity } : {},
     limits: {},
     goal: previous?.goal ?? 'resources',
+    // The target and step clocks belong to one item's line: they don't carry over.
+    clocks: {},
   }
 }
 
@@ -88,10 +98,21 @@ export function normalizeConfig(c: Partial<PlanConfig> & { item: string }): Plan
     // Saves from before the split had one switch for every machine.
     extractOverclock: c.extractOverclock ?? c.overclock ?? false,
     extractMaxClock: clampClock(c.extractMaxClock ?? c.maxClock),
+    target: Number(c.target) > 0 ? Number(c.target) : undefined,
+    clocks: Object.fromEntries(
+      Object.entries(c.clocks ?? {})
+        .filter(([, v]) => Number(v) > 0)
+        .map(([k, v]) => [k, clampStepClock(v)]),
+    ),
   }
 }
 
 const clampClock = (v: unknown) => Math.min(MAX_CLOCK, Math.max(100, Number(v) || MAX_CLOCK))
+
+/** A single step may run anywhere the game allows: 1-250%. */
+export const MIN_STEP_CLOCK = 1
+export const clampStepClock = (v: unknown) =>
+  Math.min(MAX_CLOCK, Math.max(MIN_STEP_CLOCK, Math.round((Number(v) || 100) * 10000) / 10000))
 
 export interface MachineGroup {
   count: number
@@ -105,6 +126,16 @@ export type NodeKind = 'recipe' | 'extract' | 'external' | 'byproduct'
 export interface PlanNode {
   /** Stable within one plan: the path of child indices from the root ("0.2.1"). */
   key: string
+  /**
+   * Identifies the step across recipe changes, for its clock override: the
+   * item path from the root ("<root id>><input id>>..."), or "extract:<item>"
+   * for an extraction group.
+   */
+  clockKey: string
+  /** The max clock this step's machines run at: the line's, or the step's own. */
+  clock: number
+  /** `clock` is the step's own setting, not the line's. */
+  clockOverride: boolean
   item: string
   /** What this node delivers to its parent (or as the final output), per minute. */
   rate: number
@@ -157,6 +188,8 @@ export interface Plan {
   rate: number
   /** Output of one fully loaded final machine. */
   baseRate: number
+  /** The wanted output, when set; `rate` is lower when an input limit doesn't allow it. */
+  target?: number
   leaves: LeafTotal[]
   buildings: BuildingTotal[]
   /** Byproducts in total, per minute, largest first. */
@@ -173,6 +206,8 @@ export interface Plan {
   shards: number
   machines: number
   nodes: number
+  /** Steps running at their own clock speed instead of the line's. */
+  clockOverrides: number
 }
 
 const EPS = 1e-9
@@ -186,6 +221,14 @@ export function maxClockOf(config: PlanConfig): number {
 export function extractMaxClockOf(config: PlanConfig): number {
   return config.extractOverclock ? config.extractMaxClock : 100
 }
+
+/** The clock a step runs at: its own setting, else the line's. */
+function stepClock(config: PlanConfig, clockKey: string, lineClock: number): { clock: number; clockOverride: boolean } {
+  const own = config.clocks?.[clockKey]
+  return own ? { clock: own, clockOverride: true } : { clock: lineClock, clockOverride: false }
+}
+
+const extractKey = (item: string) => `extract:${item}`
 
 /** Which extractor a raw resource uses, and its output per machine at 100%. */
 export function extractorFor(item: string, config: PlanConfig): { building: string; perMachine: number } {
@@ -237,9 +280,18 @@ function resolveRecipe(item: string, config: PlanConfig, path: Set<string>): { r
   return { recipe: null, chosen }
 }
 
-function buildNode(item: string, rate: number, config: PlanConfig, path: Set<string>, key: string): PlanNode {
+function buildNode(
+  item: string,
+  rate: number,
+  config: PlanConfig,
+  path: Set<string>,
+  key: string,
+  clockKey: string,
+): PlanNode {
   const node: PlanNode = {
     key,
+    clockKey,
+    ...stepClock(config, clockKey, maxClockOf(config)),
     item,
     rate,
     kind: 'external',
@@ -251,7 +303,6 @@ function buildNode(item: string, rate: number, config: PlanConfig, path: Set<str
     byproducts: [],
     children: [],
   }
-  const maxClock = maxClockOf(config)
   const { recipe, chosen } = path.size > MAX_DEPTH ? { recipe: null, chosen: null } : resolveRecipe(item, config, path)
   if (recipe && chosen && recipe !== chosen) node.loopFallback = { chosen }
 
@@ -259,6 +310,7 @@ function buildNode(item: string, rate: number, config: PlanConfig, path: Set<str
     // Machines live in the shared extraction group (buildPlan), not per line.
     node.kind = 'extract'
     node.building = extractorFor(item, config).building
+    Object.assign(node, stepClock(config, extractKey(item), extractMaxClockOf(config)))
     return node
   }
   if (!recipe) return node
@@ -268,13 +320,15 @@ function buildNode(item: string, rate: number, config: PlanConfig, path: Set<str
   node.kind = 'recipe'
   node.recipe = recipe
   node.building = r.building
-  node.machines = splitMachines(rate, perMinute(recipe, item), maxClock)
+  node.machines = splitMachines(rate, perMinute(recipe, item), node.clock)
   Object.assign(node, statsOf(node.machines, recipePower(recipe), game.buildings[r.building]?.powerExponent ?? 1.321929))
   node.inputs = r.in.map((a) => ({ item: a.item, rate: (rate * a.amount) / out }))
   node.byproducts = r.out.filter((a) => a.item !== item).map((a) => ({ item: a.item, rate: (rate * a.amount) / out }))
 
   const childPath = new Set(path).add(item)
-  node.children = node.inputs.map((input, i) => buildNode(input.item, input.rate, config, childPath, `${key}.${i}`))
+  node.children = node.inputs.map((input, i) =>
+    buildNode(input.item, input.rate, config, childPath, `${key}.${i}`, `${clockKey}>${input.item}`),
+  )
   return node
 }
 
@@ -301,19 +355,24 @@ function leafTotals(root: PlanNode): Map<string, { rate: number; kind: 'extract'
 
 /** Output of one fully loaded final machine. */
 export function baseRateOf(config: PlanConfig): number {
-  const maxClock = maxClockOf(config)
   const recipe = resolveRecipe(config.item, config, new Set()).recipe
-  if (recipe === EXTRACT) return (extractorFor(config.item, config).perMachine * extractMaxClockOf(config)) / 100
+  if (recipe === EXTRACT) {
+    const { clock } = stepClock(config, extractKey(config.item), extractMaxClockOf(config))
+    return (extractorFor(config.item, config).perMachine * clock) / 100
+  }
   if (!recipe) return 60
-  return (perMinute(recipe, config.item) * maxClock) / 100
+  const { clock } = stepClock(config, config.item, maxClockOf(config))
+  return (perMinute(recipe, config.item) * clock) / 100
 }
 
 export function buildPlan(config: PlanConfig): Plan {
   const baseRate = baseRateOf(config)
+  const target = config.target && config.target > 0 ? config.target : undefined
+  const wanted = target ?? baseRate
 
-  // Leaf rates are linear in the output rate, so one pass at the base rate
+  // Leaf rates are linear in the output rate, so one pass at the wanted rate
   // tells how far every limit allows scaling.
-  const baseLeaves = leafTotals(buildNode(config.item, baseRate, config, new Set(), '0'))
+  const baseLeaves = leafTotals(buildNode(config.item, wanted, config, new Set(), '0', config.item))
   let scale = Infinity
   let bottleneck: string | null = null
   for (const [item, limit] of Object.entries(config.limits)) {
@@ -324,10 +383,14 @@ export function buildPlan(config: PlanConfig): Plan {
       bottleneck = item
     }
   }
-  if (!Number.isFinite(scale)) scale = 1
-  const rate = baseRate * scale
+  // A target is a ceiling: limits may scale it down, never up.
+  if (!Number.isFinite(scale) || (target !== undefined && scale >= 1)) {
+    scale = 1
+    if (target !== undefined) bottleneck = null
+  }
+  const rate = wanted * scale
 
-  const root = buildNode(config.item, rate, config, new Set(), '0')
+  const root = buildNode(config.item, rate, config, new Set(), '0', config.item)
 
   const totals = leafTotals(root)
   const extraction = [...totals]
@@ -353,14 +416,16 @@ export function buildPlan(config: PlanConfig): Plan {
   let shardsExtraction = 0
   let machines = 0
   let nodes = 0
-  const count = (n: PlanNode, maxClock: number) => {
+  let clockOverrides = 0
+  const count = (n: PlanNode) => {
+    if (n.clockOverride) clockOverrides++
     power += n.power
     machines += n.machineCount
     if (!n.building || !n.machineCount) return
     const t = buildings.get(n.building) ?? { building: n.building, count: 0, partial: 0, power: 0 }
     t.count += n.machineCount
     t.power += n.power
-    t.partial += n.machines.filter((g) => Math.abs(g.clock - maxClock) > 1e-6).reduce((s, g) => s + g.count, 0)
+    t.partial += n.machines.filter((g) => Math.abs(g.clock - n.clock) > 1e-6).reduce((s, g) => s + g.count, 0)
     buildings.set(n.building, t)
   }
   walk(root, (n) => {
@@ -371,12 +436,12 @@ export function buildPlan(config: PlanConfig): Plan {
       byproducts.set(b.item, (byproducts.get(b.item) ?? 0) + b.rate)
       byproductSources.set(b.item, (byproductSources.get(b.item) ?? 0) + 1)
     }
-    count(n, maxClockOf(config))
+    count(n)
   })
   for (const g of extraction) {
     nodes++
     shardsExtraction += g.shards
-    count(g, extractMaxClockOf(config))
+    count(g)
   }
 
   const byproductList = [...byproducts].map(([item, rate]) => ({ item, rate })).sort((a, b) => b.rate - a.rate)
@@ -386,11 +451,15 @@ export function buildPlan(config: PlanConfig): Plan {
     extraction,
     rate,
     baseRate,
+    target,
     leaves,
     buildings: [...buildings.values()].sort((a, b) => b.count - a.count),
     byproducts: byproductList,
     byproductOutputs: byproductList.map((b) => ({
       key: `byproduct:${b.item}`,
+      clockKey: `byproduct:${b.item}`,
+      clock: 100,
+      clockOverride: false,
       item: b.item,
       rate: b.rate,
       kind: 'byproduct' as const,
@@ -409,6 +478,7 @@ export function buildPlan(config: PlanConfig): Plan {
     shards: shardsProduction + shardsExtraction,
     machines,
     nodes,
+    clockOverrides,
   }
 }
 
@@ -416,13 +486,17 @@ export function buildPlan(config: PlanConfig): Plan {
 function extractionGroup(item: string, rate: number, config: PlanConfig, root: PlanNode): PlanNode {
   const { building, perMachine } = extractorFor(item, config)
   const b = game.buildings[building]!
-  const machines = splitMachines(rate, perMachine, extractMaxClockOf(config))
+  const clockKey = extractKey(item)
+  const clock = stepClock(config, clockKey, extractMaxClockOf(config))
+  const machines = splitMachines(rate, perMachine, clock.clock)
   let consumers = 0
   walk(root, (n) => {
     if (n.kind === 'extract' && n.item === item && n !== root) consumers++
   })
   return {
-    key: `extract:${item}`,
+    key: clockKey,
+    clockKey,
+    ...clock,
     item,
     rate,
     kind: 'extract',
