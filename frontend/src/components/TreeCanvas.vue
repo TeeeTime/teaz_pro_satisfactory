@@ -139,9 +139,26 @@ function onKey(e: KeyboardEvent) {
 onMounted(() => viewport.value!.addEventListener('wheel', onWheel, { passive: false }))
 onBeforeUnmount(() => viewport.value?.removeEventListener('wheel', onWheel))
 
-function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string {
-  const mx = (e.x1 + e.x2) / 2
-  return `M${e.x1},${e.y1} C${mx},${e.y1} ${mx},${e.y2} ${e.x2},${e.y2}`
+/** The routed right-angle polyline, with slightly rounded corners. */
+function edgePath(points: [number, number][]): string {
+  const R = 6
+  const [first, ...rest] = points
+  let d = `M${first![0]},${first![1]}`
+  rest.forEach((p, i) => {
+    const next = rest[i + 1]
+    if (!next) {
+      d += ` L${p[0]},${p[1]}`
+      return
+    }
+    const prev = points[i]!
+    const r = Math.min(R, Math.hypot(p[0] - prev[0], p[1] - prev[1]) / 2, Math.hypot(next[0] - p[0], next[1] - p[1]) / 2)
+    const toward = (q: [number, number]) => {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
+      return `${p[0] + ((q[0] - p[0]) * r) / len},${p[1] + ((q[1] - p[1]) * r) / len}`
+    }
+    d += ` L${toward(prev)} Q${p[0]},${p[1]} ${toward(next)}`
+  })
+  return d
 }
 </script>
 
@@ -160,12 +177,15 @@ function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string
   >
     <div class="canvas__layer" :style="{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }">
       <svg class="canvas__edges" aria-hidden="true">
-        <g v-for="e in layout.edges" :key="e.key">
-          <path
-            :d="edgePath(e)"
-            class="canvas__edge"
-            :class="{ 'canvas__edge--fluid': isFluid(e.item), 'canvas__edge--byproduct': e.byproduct }"
-          />
+        <path
+          v-for="e in layout.edges"
+          :key="e.key"
+          :d="edgePath(e.points)"
+          class="canvas__edge"
+          :class="{ 'canvas__edge--fluid': isFluid(e.item), 'canvas__edge--byproduct': e.byproduct }"
+        />
+        <!-- Labels after all lines, so no line runs over one. -->
+        <g v-for="e in layout.edges" :key="`${e.key}:label`">
           <text v-if="e.split" :x="e.x2 - 8" :y="e.y2 - 5" text-anchor="end" class="canvas__label">
             {{ fmtRate(e.rate) }}/min
           </text>
@@ -264,6 +284,11 @@ function edgePath(e: { x1: number; y1: number; x2: number; y2: number }): string
 }
 
 .canvas__label {
+  /* A halo in the background color keeps labels readable over crossing lines. */
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
   fill: var(--color-text-secondary);
   font-size: 11px;
   font-family: var(--font-sans);
