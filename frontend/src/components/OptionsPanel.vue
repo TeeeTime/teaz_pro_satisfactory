@@ -48,11 +48,16 @@ function setLimit(item: string, value: string) {
   emit('update', { limits })
 }
 
-/** Empty or zero goes back to one fully loaded final machine. */
+/** Empty or zero goes back to one fully loaded final machine. Typing a rate stops maximizing. */
 function setTarget(value: string) {
   const n = Number(value.replace(',', '.'))
-  emit('update', { target: value.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined })
+  emit('update', { target: value.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined, maximize: false })
 }
+
+const hasLimits = computed(() => props.plan.leaves.some((l) => l.limit !== undefined))
+
+/** How much of an input's available amount the line uses, in percent. */
+const usedPercent = (rate: number, limit: number) => (limit > 0 ? Math.round((rate / limit) * 100) : 0)
 
 function clearLimits() {
   emit('update', { limits: {} })
@@ -92,8 +97,25 @@ function revertRecipe(item: string) {
           </label>
         </div>
       </div>
+      <label class="options__switch">
+        <input
+          type="checkbox"
+          :checked="!!config.maximize"
+          @change="emit('update', { maximize: ($event.target as HTMLInputElement).checked })"
+        />
+        <span class="options__switch-track" aria-hidden="true" />
+        <span>Maximize output from available inputs</span>
+      </label>
       <p class="options__note">
-        <template v-if="plan.target !== undefined && bottleneck">
+        <template v-if="plan.maximized && bottleneck">
+          Maximized: as much as the available {{ itemName(bottleneck.item) }} ({{ fmtRate(bottleneck.limit!) }}
+          {{ unit(bottleneck.item) }}) allows with the current recipes.
+        </template>
+        <template v-else-if="config.maximize">
+          Enter what's available of at least one input under Input streams to maximize the output. Until then:
+          one fully loaded final machine ({{ fmtRate(plan.baseRate) }} {{ unit(config.item) }}).
+        </template>
+        <template v-else-if="plan.target !== undefined && bottleneck">
           Wanted {{ fmtRate(plan.target) }} {{ unit(config.item) }}, but the available
           {{ itemName(bottleneck.item) }} ({{ fmtRate(bottleneck.limit!) }} {{ unit(bottleneck.item) }}) only allows
           this.
@@ -179,6 +201,11 @@ function revertRecipe(item: string) {
       </label>
       <p class="options__note">
         Enter what's available of an input; the whole line and every other input scale to the tightest one.
+        <template v-if="hasLimits && !config.maximize">
+          <button type="button" class="options__link" @click="emit('update', { maximize: true })">
+            Maximize output from these
+          </button>
+        </template>
       </p>
       <ul class="options__inputs">
         <li v-for="leaf in plan.leaves" :key="leaf.item" class="options__input" :class="{ 'is-bottleneck': leaf.bottleneck }">
@@ -188,6 +215,7 @@ function revertRecipe(item: string) {
               <span>{{ itemName(leaf.item) }}</span>
               <span class="options__input-need">
                 needs {{ fmtRate(leaf.rate) }} {{ unit(leaf.item) }}
+                <template v-if="leaf.limit !== undefined"> · {{ usedPercent(leaf.rate, leaf.limit) }}% of available</template>
                 <template v-if="leaf.kind === 'external'"> · supplied externally</template>
               </span>
             </div>
@@ -326,6 +354,55 @@ function revertRecipe(item: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.options__switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.options__switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.options__switch-track {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  background: var(--color-surface-active);
+  border: 1px solid var(--color-border);
+  transition: background var(--transition-fast);
+}
+
+.options__switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  background: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+
+.options__switch input:checked + .options__switch-track {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.options__switch input:checked + .options__switch-track::after {
+  background: var(--color-text-on-accent);
+  transform: translateX(16px);
+}
+
+.options__switch input:focus-visible + .options__switch-track {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .options__note {

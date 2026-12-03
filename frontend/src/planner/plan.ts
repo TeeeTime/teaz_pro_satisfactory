@@ -10,7 +10,9 @@
  * stays a normal per-line step. Rates are per minute. The output is either
  * the user's target rate or, without one, one fully loaded final machine (at
  * the max clock when overclocking is on). Input limits scale the line to the
- * tightest of them; with a target they only ever scale it down.
+ * tightest of them; with a target they only ever scale it down. "Maximize
+ * output" ignores the target and runs the line at whatever the input limits
+ * allow, with the recipes as chosen (picking recipes is optimize.ts's job).
  *
  * Every step (one machine group) can override the line's clock speed; those
  * overrides are keyed by the step's item path, see `clockKey`.
@@ -61,6 +63,8 @@ export interface PlanConfig {
   goal: Goal
   /** Wanted output per minute; missing = one fully loaded final machine. */
   target?: number
+  /** Output as much as the input limits allow, ignoring `target` (kept for switching back). */
+  maximize?: boolean
   /** Clock speed in percent per step, by `clockKey`, where it differs from the line's. */
   clocks?: Record<string, number>
 }
@@ -79,8 +83,9 @@ export function newConfig(item: string, previous?: PlanConfig): PlanConfig {
     purity: previous ? { ...previous.purity } : {},
     limits: {},
     goal: previous?.goal ?? 'resources',
-    // The target and step clocks belong to one item's line: they don't carry over.
+    // The target, step clocks and maximizing belong to one item's line: they don't carry over.
     clocks: {},
+    maximize: false,
   }
 }
 
@@ -99,6 +104,7 @@ export function normalizeConfig(c: Partial<PlanConfig> & { item: string }): Plan
     extractOverclock: c.extractOverclock ?? c.overclock ?? false,
     extractMaxClock: clampClock(c.extractMaxClock ?? c.maxClock),
     target: Number(c.target) > 0 ? Number(c.target) : undefined,
+    maximize: c.maximize === true,
     clocks: Object.fromEntries(
       Object.entries(c.clocks ?? {})
         .filter(([, v]) => Number(v) > 0)
@@ -188,8 +194,10 @@ export interface Plan {
   rate: number
   /** Output of one fully loaded final machine. */
   baseRate: number
-  /** The wanted output, when set; `rate` is lower when an input limit doesn't allow it. */
+  /** The wanted output, when set and not maximizing; `rate` is lower when an input limit doesn't allow it. */
   target?: number
+  /** Maximizing, and an input limit sets the output (false while no limit applies). */
+  maximized: boolean
   leaves: LeafTotal[]
   buildings: BuildingTotal[]
   /** Byproducts in total, per minute, largest first. */
@@ -367,7 +375,8 @@ export function baseRateOf(config: PlanConfig): number {
 
 export function buildPlan(config: PlanConfig): Plan {
   const baseRate = baseRateOf(config)
-  const target = config.target && config.target > 0 ? config.target : undefined
+  const maximize = !!config.maximize
+  const target = !maximize && config.target && config.target > 0 ? config.target : undefined
   const wanted = target ?? baseRate
 
   // Leaf rates are linear in the output rate, so one pass at the wanted rate
@@ -389,6 +398,7 @@ export function buildPlan(config: PlanConfig): Plan {
     if (target !== undefined) bottleneck = null
   }
   const rate = wanted * scale
+  const maximized = maximize && bottleneck !== null
 
   const root = buildNode(config.item, rate, config, new Set(), '0', config.item)
 
@@ -452,6 +462,7 @@ export function buildPlan(config: PlanConfig): Plan {
     rate,
     baseRate,
     target,
+    maximized,
     leaves,
     buildings: [...buildings.values()].sort((a, b) => b.count - a.count),
     byproducts: byproductList,

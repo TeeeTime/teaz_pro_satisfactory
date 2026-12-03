@@ -48,7 +48,13 @@ backend only stores saved lines.
   - **Power:** `P × (clock/100)^1.321929`, the exponent from the game data.
   - **Input limits:** leaf rates are linear in the output, so the whole line
     scales to the tightest limit, up or down. That input is marked as the
-    bottleneck. With a target set, limits only scale the line down.
+    bottleneck. With a target set, limits only scale the line down. Each
+    limited input shows how much of it the line uses.
+  - **Maximize output** (`maximize`): a switch in the Output section that
+    ignores the target and runs the line at whatever the input limits allow,
+    with the recipes as they are. It doesn't change recipes; that's the
+    separate recipe optimizer below. The target is kept, and typing a rate
+    turns maximizing off. Without any limit it falls back to one machine.
   - **Recipe choice:** made per item, so it applies to every step making that
     item. If a choice would loop back into its own branch (Unpackage Fuel
     under Packaged Fuel), that step falls back to another recipe and says so.
