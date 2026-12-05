@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Icon } from '@teeetime/teaz-pro-ui'
+import { Icon, Switch } from '@teeetime/teaz-pro-ui'
 import ItemIcon from './ItemIcon.vue'
 import ClockSetting from './ClockSetting.vue'
 import {
@@ -77,13 +77,14 @@ function revertRecipe(item: string) {
 <template>
   <div class="options">
     <section class="options__section">
-      <h2 class="options__heading">Output</h2>
+      <h2 class="section-label">Output</h2>
       <div class="options__output">
         <ItemIcon :id="config.item" :size="40" />
         <div class="options__output-main">
           <div class="options__output-name">{{ itemName(config.item) }}</div>
           <label class="options__target">
             <input
+              class="field"
               type="number"
               min="0"
               step="any"
@@ -97,15 +98,9 @@ function revertRecipe(item: string) {
           </label>
         </div>
       </div>
-      <label class="options__switch">
-        <input
-          type="checkbox"
-          :checked="!!config.maximize"
-          @change="emit('update', { maximize: ($event.target as HTMLInputElement).checked })"
-        />
-        <span class="options__switch-track" aria-hidden="true" />
-        <span>Maximize output from available inputs</span>
-      </label>
+      <Switch :model-value="!!config.maximize" @update:model-value="(on) => emit('update', { maximize: on })">
+        Maximize output from available inputs
+      </Switch>
       <p class="options__note">
         <template v-if="plan.maximized && bottleneck">
           Maximized: as much as the available {{ itemName(bottleneck.item) }} ({{ fmtRate(bottleneck.limit!) }}
@@ -129,7 +124,7 @@ function revertRecipe(item: string) {
           Based on one fully loaded final machine ({{ fmtRate(plan.baseRate) }} {{ unit(config.item) }}). Type a rate
           to scale the line.
         </template>
-        <button v-if="plan.target !== undefined" type="button" class="options__link" @click="setTarget('')">
+        <button v-if="plan.target !== undefined" type="button" class="btn btn--link btn--small" @click="setTarget('')">
           Back to one machine
         </button>
         Final step:
@@ -151,7 +146,7 @@ function revertRecipe(item: string) {
     </section>
 
     <section class="options__section">
-      <h2 class="options__heading">Clock speed</h2>
+      <h2 class="section-label">Clock speed</h2>
       <ClockSetting
         label="Production machines"
         :enabled="config.overclock"
@@ -176,7 +171,7 @@ function revertRecipe(item: string) {
       </p>
       <p v-if="plan.clockOverrides" class="options__note options__heading-row">
         <span>{{ plan.clockOverrides }} step{{ plan.clockOverrides === 1 ? '' : 's' }} with their own clock speed</span>
-        <button type="button" class="options__link" @click="emit('update', { clocks: {} })">Reset</button>
+        <button type="button" class="btn btn--link btn--small" @click="emit('update', { clocks: {} })">Reset</button>
       </p>
       <p class="options__shards">
         <strong>{{ plan.shards }}</strong> power shard{{ plan.shards === 1 ? '' : 's' }} needed in total
@@ -185,14 +180,15 @@ function revertRecipe(item: string) {
 
     <section class="options__section">
       <div class="options__heading-row">
-        <h2 class="options__heading">Input streams</h2>
-        <button v-if="Object.keys(config.limits).length" type="button" class="options__link" @click="clearLimits">
+        <h2 class="section-label">Input streams</h2>
+        <button v-if="Object.keys(config.limits).length" type="button" class="btn btn--link btn--small" @click="clearLimits">
           Clear limits
         </button>
       </div>
       <label class="options__field">
         <span>Miners</span>
         <select
+          class="field"
           :value="config.miner"
           @change="emit('update', { miner: ($event.target as HTMLSelectElement).value as MinerId })"
         >
@@ -202,7 +198,7 @@ function revertRecipe(item: string) {
       <p class="options__note">
         Enter what's available of an input; the whole line and every other input scale to the tightest one.
         <template v-if="hasLimits && !config.maximize">
-          <button type="button" class="options__link" @click="emit('update', { maximize: true })">
+          <button type="button" class="btn btn--link btn--small" @click="emit('update', { maximize: true })">
             Maximize output from these
           </button>
         </template>
@@ -225,6 +221,7 @@ function revertRecipe(item: string) {
             <label class="options__available">
               <span>Available</span>
               <input
+                class="field"
                 type="number"
                 min="0"
                 step="any"
@@ -238,6 +235,7 @@ function revertRecipe(item: string) {
             </label>
             <select
               v-if="leaf.kind === 'extract' && hasPurity(leaf.item)"
+              class="field"
               :value="config.purity[leaf.item] ?? 'normal'"
               :aria-label="`${itemName(leaf.item)} node purity`"
               @change="setPurity(leaf.item, ($event.target as HTMLSelectElement).value as Purity)"
@@ -251,18 +249,18 @@ function revertRecipe(item: string) {
 
     <section class="options__section">
       <div class="options__heading-row">
-        <h2 class="options__heading">Recipes</h2>
-        <button v-if="customRecipes.length" type="button" class="options__link" @click="emit('resetRecipes')">
+        <h2 class="section-label">Recipes</h2>
+        <button v-if="customRecipes.length" type="button" class="btn btn--link btn--small" @click="emit('resetRecipes')">
           Reset to defaults
         </button>
       </div>
       <label class="options__field">
         <span>Optimize for</span>
-        <select :value="config.goal" @change="emit('update', { goal: ($event.target as HTMLSelectElement).value as Goal })">
+        <select class="field" :value="config.goal" @change="emit('update', { goal: ($event.target as HTMLSelectElement).value as Goal })">
           <option v-for="(label, goal) in GOAL_LABELS" :key="goal" :value="goal">{{ label }}</option>
         </select>
       </label>
-      <button type="button" class="options__primary" @click="emit('optimize')">
+      <button type="button" class="btn btn--primary" @click="emit('optimize')">
         <Icon name="star" />
         Choose most efficient recipes
       </button>
@@ -278,7 +276,7 @@ function revertRecipe(item: string) {
           </span>
           <button
             type="button"
-            class="options__icon-btn"
+            class="btn btn--icon btn--ghost btn--small"
             :aria-label="`Back to the default recipe for ${itemName(r.item)}`"
             title="Back to default"
             @click="revertRecipe(r.item)"
@@ -290,7 +288,7 @@ function revertRecipe(item: string) {
     </section>
 
     <section class="options__section">
-      <h2 class="options__heading">Totals</h2>
+      <h2 class="section-label">Totals</h2>
       <dl class="options__totals">
         <div>
           <dt>Power</dt>
@@ -336,14 +334,6 @@ function revertRecipe(item: string) {
   border-bottom: 1px solid var(--color-border);
 }
 
-.options__heading {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-
 .options__subheading {
   margin-top: 4px;
   font-size: 0.8rem;
@@ -354,55 +344,6 @@ function revertRecipe(item: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.options__switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-
-.options__switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.options__switch-track {
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: 20px;
-  background: var(--color-surface-active);
-  border: 1px solid var(--color-border);
-  transition: background var(--transition-fast);
-}
-
-.options__switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  background: var(--color-text-secondary);
-  transition: transform var(--transition-fast);
-}
-
-.options__switch input:checked + .options__switch-track {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-.options__switch input:checked + .options__switch-track::after {
-  background: var(--color-text-on-accent);
-  transform: translateX(16px);
-}
-
-.options__switch input:focus-visible + .options__switch-track {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
 }
 
 .options__note {
@@ -432,23 +373,6 @@ function revertRecipe(item: string) {
   gap: 6px;
   margin-top: 4px;
   color: var(--color-text-secondary);
-}
-
-.options input[type='number'],
-.options select {
-  height: 32px;
-  padding: 0 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font: inherit;
-}
-
-.options input[type='number']:focus,
-.options select:focus {
-  outline: none;
-  border-color: var(--color-accent);
 }
 
 .options__field {
@@ -538,44 +462,6 @@ function revertRecipe(item: string) {
   width: 96px;
 }
 
-.options__primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  border: 0;
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.options__primary:hover {
-  background: var(--color-accent-hover);
-}
-
-.options__primary :deep(svg) {
-  width: 16px;
-  height: 16px;
-}
-
-.options__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-accent);
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.options__link:hover {
-  text-decoration: underline;
-}
-
 .options__list {
   display: flex;
   flex-direction: column;
@@ -602,25 +488,6 @@ function revertRecipe(item: string) {
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.options__icon-btn {
-  display: inline-flex;
-  padding: 4px;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.options__icon-btn:hover {
-  background: var(--color-surface-active);
-  color: var(--color-text-primary);
-}
-
-.options__icon-btn :deep(svg) {
-  width: 14px;
-  height: 14px;
 }
 
 .options__shards {
@@ -677,33 +544,12 @@ function revertRecipe(item: string) {
   font-variant-numeric: tabular-nums;
 }
 
-/* After the generic input rules (and their font: inherit), which it overrides. */
+/* The wanted rate: bigger than a plain .field. */
 .options .options__target input {
   width: 130px;
-  height: 36px;
   font-size: 1.15rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-/* Touch: inputs under 16px make iOS zoom the page on focus; small text links get a bigger hit area. */
-@media (pointer: coarse) {
-  .options input[type='number'],
-  .options select {
-    height: 40px;
-    font-size: 16px;
-  }
-
-  .options .options__target input {
-    font-size: 1.15rem;
-  }
-
-  .options__link {
-    padding: 8px 0;
-  }
-
-  .options__icon-btn {
-    padding: 10px;
-  }
-}
 </style>

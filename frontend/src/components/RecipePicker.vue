@@ -65,7 +65,7 @@ onBeforeUnmount(() => {
         <div class="picker__title">Recipe for {{ itemName(item) }}</div>
         <div class="picker__hint">Applies to every {{ itemName(item) }} step in this line.</div>
       </div>
-      <button type="button" class="picker__close" aria-label="Close" @click="emit('close')">
+      <button type="button" class="btn btn--icon btn--ghost btn--small" aria-label="Close" @click="emit('close')">
         <Icon name="x" />
       </button>
     </header>
@@ -166,24 +166,6 @@ onBeforeUnmount(() => {
 .picker__hint {
   color: var(--color-text-secondary);
   font-size: 0.75rem;
-}
-
-.picker__close {
-  display: inline-flex;
-  padding: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.picker__close:hover {
-  background: var(--color-surface-hover);
-}
-
-.picker__close :deep(svg) {
-  width: 16px;
-  height: 16px;
 }
 
 .picker__list {

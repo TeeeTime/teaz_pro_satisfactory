@@ -96,8 +96,8 @@ async function remove(id: string) {
   <div class="library">
     <section class="library__section">
       <div class="library__heading-row">
-        <h2 class="library__heading">Current line</h2>
-        <button v-if="config" type="button" class="library__link" @click="emit('new')">New</button>
+        <h2 class="section-label">Current line</h2>
+        <button v-if="config" type="button" class="btn btn--link btn--small" @click="emit('new')">New</button>
       </div>
       <template v-if="config">
         <p v-if="current" class="library__status">
@@ -108,6 +108,7 @@ async function remove(id: string) {
           <span class="visually-hidden">Name</span>
           <input
             v-model="name"
+            class="field"
             type="text"
             maxlength="200"
             placeholder="Name of the line"
@@ -115,11 +116,11 @@ async function remove(id: string) {
           />
         </label>
         <div class="library__actions">
-          <button type="button" class="library__btn library__btn--primary" :disabled="!canSave" @click="save(!current)">
+          <button type="button" class="btn btn--primary" :disabled="!canSave" @click="save(!current)">
             <Icon name="save" />
             {{ current ? 'Save' : 'Save line' }}
           </button>
-          <button v-if="current" type="button" class="library__btn" :disabled="!canSave" @click="save(true)">
+          <button v-if="current" type="button" class="btn" :disabled="!canSave" @click="save(true)">
             <Icon name="copy" />
             Save as new
           </button>
@@ -130,7 +131,7 @@ async function remove(id: string) {
     </section>
 
     <section class="library__section library__section--grow">
-      <h2 class="library__heading">My lines</h2>
+      <h2 class="section-label">My lines</h2>
       <p v-if="loading" class="library__note">Loading…</p>
       <p v-else-if="!lines.length" class="library__note">No saved lines yet.</p>
       <ul v-else class="library__list">
@@ -189,32 +190,10 @@ async function remove(id: string) {
   border-bottom: 0;
 }
 
-.library__heading {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-
 .library__heading-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.library__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-accent);
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.library__link:hover {
-  text-decoration: underline;
 }
 
 .library__status {
@@ -235,64 +214,10 @@ async function remove(id: string) {
   font-size: 0.82rem;
 }
 
-.library__name input {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font: inherit;
-}
-
-.library__name input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
 .library__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.library__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.library__btn:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-}
-
-.library__btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.library__btn--primary {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-text-on-accent);
-  font-weight: 600;
-}
-
-.library__btn--primary:hover:not(:disabled) {
-  background: var(--color-accent-hover);
-}
-
-.library__btn :deep(svg) {
-  width: 15px;
-  height: 15px;
 }
 
 .library__list {
@@ -387,29 +312,5 @@ async function remove(id: string) {
 
 .library__credits a {
   color: inherit;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-/* Touch: inputs under 16px make iOS zoom the page on focus; bigger hit areas. */
-@media (pointer: coarse) {
-  .library__name input {
-    height: 40px;
-    font-size: 16px;
-  }
-
-  .library__btn {
-    height: 40px;
-  }
-
-  .library__link {
-    padding: 8px 0;
-  }
 }
 </style>

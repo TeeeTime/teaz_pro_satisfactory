@@ -201,7 +201,7 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
       <aside id="library-panel" class="planner__panel planner__panel--left" aria-label="Saved lines">
         <div v-if="narrow" class="planner__panel-head">
           <span>Saved lines</span>
-          <button type="button" class="planner__close" aria-label="Close saved lines" @click="leftOpen = false">
+          <button type="button" class="btn btn--icon btn--ghost" aria-label="Close saved lines" @click="leftOpen = false">
             <Icon name="x" />
           </button>
         </div>
@@ -220,7 +220,7 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
         <div class="planner__toolbar">
           <button
             type="button"
-            class="planner__toggle"
+            class="btn btn--icon planner__toggle"
             :class="{ 'is-active': leftOpen }"
             :aria-expanded="leftOpen"
             aria-controls="library-panel"
@@ -233,7 +233,7 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
           <button
             v-if="plan"
             type="button"
-            class="planner__toggle planner__toggle--right"
+            class="btn btn--icon planner__toggle planner__toggle--right"
             :class="{ 'is-active': rightOpen }"
             :aria-expanded="rightOpen"
             aria-controls="options-panel"
@@ -274,7 +274,7 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
       <aside v-if="plan && config" id="options-panel" class="planner__panel planner__panel--right" aria-label="Options">
         <div v-if="narrow" class="planner__panel-head">
           <span>Options</span>
-          <button type="button" class="planner__close" aria-label="Close options" @click="rightOpen = false">
+          <button type="button" class="btn btn--icon btn--ghost" aria-label="Close options" @click="rightOpen = false">
             <Icon name="x" />
           </button>
         </div>
@@ -375,28 +375,6 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
   font-weight: 600;
 }
 
-.planner__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.planner__close:hover {
-  background: var(--color-surface-hover);
-  color: var(--color-text-primary);
-}
-
-.planner__close :deep(svg) {
-  width: 18px;
-  height: 18px;
-}
-
 .is-narrow .planner__panel--left {
   left: 0;
 }
@@ -429,31 +407,17 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
   background: var(--color-surface);
 }
 
+/* As tall as the search field next to them. */
 .planner__toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex: none;
   width: 40px;
-  height: 40px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  min-height: 40px;
   color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.planner__toggle:hover {
-  background: var(--color-surface-hover);
 }
 
 .planner__toggle.is-active {
   color: var(--color-accent);
   border-color: var(--color-accent);
-}
-
-.planner__toggle :deep(svg) {
-  width: 18px;
-  height: 18px;
 }
 
 .planner__toggle--right {

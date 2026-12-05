@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
           {{ fmtClock(lineClock) }}.
         </div>
       </div>
-      <button type="button" class="clockpick__close" aria-label="Close" @click="emit('close')">
+      <button type="button" class="btn btn--icon btn--ghost btn--small" aria-label="Close" @click="emit('close')">
         <Icon name="x" />
       </button>
     </header>
@@ -100,6 +100,7 @@ onBeforeUnmount(() => {
         />
         <label class="clockpick__value">
           <input
+            class="field"
             type="number"
             :min="MIN_STEP_CLOCK"
             :max="MAX_CLOCK"
@@ -113,7 +114,7 @@ onBeforeUnmount(() => {
         </label>
       </div>
       <div class="clockpick__presets">
-        <button v-for="p in [50, 100, 150, 200, 250]" :key="p" type="button" @click="draft = p">{{ p }}%</button>
+        <button v-for="p in [50, 100, 150, 200, 250]" :key="p" type="button" class="btn btn--small" @click="draft = p">{{ p }}%</button>
       </div>
       <p class="clockpick__preview">
         {{ preview.count }} × {{ buildingName(node.building!) }}
@@ -123,10 +124,10 @@ onBeforeUnmount(() => {
         · {{ preview.shards }} shard{{ preview.shards === 1 ? '' : 's' }}
       </p>
       <div class="clockpick__actions">
-        <button v-if="node.clockOverride" type="button" class="clockpick__link" @click="emit('select', null)">
+        <button v-if="node.clockOverride" type="button" class="btn btn--link btn--small" @click="emit('select', null)">
           Use the line's {{ fmtClock(lineClock) }}
         </button>
-        <button type="submit" class="clockpick__apply">Apply</button>
+        <button type="submit" class="btn btn--primary clockpick__apply">Apply</button>
       </div>
     </form>
   </div>
@@ -176,24 +177,6 @@ onBeforeUnmount(() => {
   font-size: 0.75rem;
 }
 
-.clockpick__close {
-  display: inline-flex;
-  padding: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.clockpick__close:hover {
-  background: var(--color-surface-hover);
-}
-
-.clockpick__close :deep(svg) {
-  width: 16px;
-  height: 16px;
-}
-
 .clockpick__body {
   display: flex;
   flex-direction: column;
@@ -219,40 +202,9 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
-.clockpick__value input {
-  width: 76px;
-  height: 32px;
-  padding: 0 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font: inherit;
-}
-
-.clockpick__value input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
 .clockpick__presets {
   display: flex;
   gap: 4px;
-}
-
-.clockpick__presets button {
-  flex: 1;
-  height: 28px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.clockpick__presets button:hover {
-  border-color: var(--color-accent);
 }
 
 .clockpick__preview {
@@ -270,49 +222,16 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
 }
-
-.clockpick__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-accent);
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
+.clockpick__value .field {
+  width: 76px;
 }
 
-.clockpick__link:hover {
-  text-decoration: underline;
+.clockpick__presets .btn {
+  flex: 1;
+  padding: 0;
 }
 
 .clockpick__apply {
-  height: 32px;
   margin-left: auto;
-  padding: 0 16px;
-  border: 0;
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.clockpick__apply:hover {
-  background: var(--color-accent-hover);
-}
-
-/* Inputs under 16px make iOS zoom the page on focus. */
-@media (pointer: coarse) {
-  .clockpick__value input {
-    font-size: 16px;
-  }
-
-  .clockpick__presets button {
-    height: 40px;
-  }
-
-  .clockpick__apply {
-    height: 44px;
-  }
 }
 </style>

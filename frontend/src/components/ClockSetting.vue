@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Switch } from '@teeetime/teaz-pro-ui'
 import { MAX_CLOCK } from '@/planner/gameData'
 
 /** One overclocking switch with its max-clock slider, and the power shards it costs. */
@@ -13,14 +14,12 @@ function setClock(value: string) {
 
 <template>
   <div class="clock">
-    <label class="clock__switch">
-      <input type="checkbox" :checked="enabled" @change="emit('enabled', ($event.target as HTMLInputElement).checked)" />
-      <span class="clock__track" aria-hidden="true" />
+    <Switch :model-value="enabled" @update:model-value="(on) => emit('enabled', on)">
       <span class="clock__label">{{ label }}</span>
       <span class="clock__shards" :class="{ 'is-zero': !shards }">
         {{ shards }} shard{{ shards === 1 ? '' : 's' }}
       </span>
-    </label>
+    </Switch>
     <div v-if="enabled" class="clock__slider">
       <input
         type="range"
@@ -33,6 +32,7 @@ function setClock(value: string) {
       />
       <label class="clock__value">
         <input
+          class="field"
           type="number"
           min="100"
           :max="MAX_CLOCK"
@@ -52,55 +52,6 @@ function setClock(value: string) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.clock__switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-
-.clock__switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.clock__track {
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: 20px;
-  background: var(--color-surface-active);
-  border: 1px solid var(--color-border);
-  transition: background var(--transition-fast);
-}
-
-.clock__track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  background: var(--color-text-secondary);
-  transition: transform var(--transition-fast);
-}
-
-.clock__switch input:checked + .clock__track {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-.clock__switch input:checked + .clock__track::after {
-  background: var(--color-text-on-accent);
-  transform: translateX(16px);
-}
-
-.clock__switch input:focus-visible + .clock__track {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
 }
 
 .clock__label {
@@ -140,27 +91,7 @@ function setClock(value: string) {
   gap: 4px;
 }
 
-.clock__value input {
-  width: 72px;
-  height: 32px;
-  padding: 0 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font: inherit;
-}
-
-.clock__value input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-/* Inputs under 16px make iOS zoom the page on focus. */
-@media (pointer: coarse) {
-  .clock__value input {
-    height: 40px;
-    font-size: 16px;
-  }
+.clock__value .field {
+  width: 76px;
 }
 </style>
