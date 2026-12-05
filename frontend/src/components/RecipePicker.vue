@@ -13,13 +13,14 @@ import {
   recipesFor,
 } from '@/planner/gameData'
 import { fmtRate } from '@/planner/format'
+import { usePopover } from '@/composables/usePopover'
 
 /*
  * Popover listing every recipe for an item, standard and alternate, with
  * per-machine rates at 100%. The choice applies to every step making this
  * item in the line.
  */
-const props = defineProps<{ item: string; current: string | null; anchor: DOMRect }>()
+const props = defineProps<{ item: string; current: string | null; anchor: HTMLElement }>()
 const emit = defineEmits<{ select: [recipe: string]; close: [] }>()
 
 const root = ref<HTMLElement>()
@@ -29,16 +30,7 @@ const options = computed(() => {
   return isResource(props.item) ? [EXTRACT, ...list] : list
 })
 
-const WIDTH = 380
-const style = computed(() => {
-  const margin = 8
-  const left = Math.min(Math.max(margin, props.anchor.left), window.innerWidth - WIDTH - margin)
-  const below = window.innerHeight - props.anchor.bottom
-  // Open upwards when there's more room above.
-  return below > 320 || below > props.anchor.top
-    ? { left: `${left}px`, top: `${props.anchor.bottom + 4}px`, maxHeight: `${below - margin - 4}px` }
-    : { left: `${left}px`, bottom: `${window.innerHeight - props.anchor.top + 4}px`, maxHeight: `${props.anchor.top - margin - 4}px` }
-})
+const { sheet, style } = usePopover(props.anchor, 380, 320)
 
 function onOutside(e: PointerEvent) {
   if (!root.value?.contains(e.target as Node)) emit('close')
@@ -59,7 +51,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="picker" :style="{ ...style, width: `${WIDTH}px` }" role="dialog" :aria-label="`Recipes for ${itemName(item)}`">
+  <div
+    ref="root"
+    class="picker"
+    :class="{ 'picker--sheet': sheet }"
+    :style="style"
+    role="dialog"
+    :aria-label="`Recipes for ${itemName(item)}`"
+  >
     <header class="picker__head">
       <ItemIcon :id="item" :size="24" />
       <div>
@@ -101,6 +100,7 @@ onBeforeUnmount(() => {
             <div class="picker__flow">
               <span v-for="a in game.recipes[id]!.in" :key="a.item" class="picker__amount" :title="itemName(a.item)">
                 <ItemIcon :id="a.item" :size="18" />{{ fmtRate(perMinute(id, a.item, 'in')) }}
+                <span class="picker__amount-name">{{ itemName(a.item) }}</span>
               </span>
               <span v-if="!game.recipes[id]!.in.length" class="picker__amount">nothing</span>
               <Icon name="chevron-right" class="picker__arrow" />
@@ -112,6 +112,7 @@ onBeforeUnmount(() => {
                 :title="itemName(a.item)"
               >
                 <ItemIcon :id="a.item" :size="18" />{{ fmtRate(perMinute(id, a.item)) }}
+                <span class="picker__amount-name">{{ itemName(a.item) }}</span>
               </span>
             </div>
           </template>
@@ -132,6 +133,17 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-border);
   box-shadow: 0 12px 32px var(--color-shadow-strong);
   font-size: 0.85rem;
+}
+
+/* Phones: a sheet along the bottom edge, full width, clear of the home indicator. */
+.picker--sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  max-height: 75dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-width: 1px 0 0;
 }
 
 .picker__head {
@@ -261,6 +273,19 @@ onBeforeUnmount(() => {
 
 .picker__amount.is-target {
   font-weight: 700;
+}
+
+/* The item names are tooltips with a mouse; touch has no hover, so show them. */
+.picker__amount-name {
+  display: none;
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+@media (hover: none) {
+  .picker__amount-name {
+    display: inline;
+  }
 }
 
 .picker__arrow {

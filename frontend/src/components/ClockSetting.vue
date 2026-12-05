@@ -155,4 +155,12 @@ function setClock(value: string) {
   outline: none;
   border-color: var(--color-accent);
 }
+
+/* Inputs under 16px make iOS zoom the page on focus. */
+@media (pointer: coarse) {
+  .clock__value input {
+    height: 40px;
+    font-size: 16px;
+  }
+}
 </style>

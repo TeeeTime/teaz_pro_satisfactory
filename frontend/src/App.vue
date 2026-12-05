@@ -85,7 +85,7 @@ function resetRecipes() {
 }
 
 // --- recipe picker
-const picking = ref<{ node: PlanNode; anchor: DOMRect } | null>(null)
+const picking = ref<{ node: PlanNode; anchor: HTMLElement } | null>(null)
 
 function chooseRecipe(recipe: string) {
   if (!config.value || !picking.value) return
@@ -98,7 +98,7 @@ function chooseRecipe(recipe: string) {
 }
 
 // --- per-step clock speed
-const clocking = ref<{ node: PlanNode; anchor: DOMRect } | null>(null)
+const clocking = ref<{ node: PlanNode; anchor: HTMLElement } | null>(null)
 
 /** `null` puts the step back on the line's clock. */
 function chooseClock(clock: number | null) {
@@ -172,6 +172,13 @@ function toggle(side: 'left' | 'right') {
   }
 }
 
+/** Narrow only: the panels are overlays there, side by side they stay. */
+function closeOverlays() {
+  if (!narrow.value) return
+  leftOpen.value = false
+  rightOpen.value = false
+}
+
 const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweight_C', 'Desc_ModularFrameHeavy_C']
 </script>
 
@@ -188,9 +195,16 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
     <main
       ref="main"
       class="planner"
+      @keydown.esc="closeOverlays"
       :class="{ 'is-left-open': leftOpen, 'is-right-open': rightOpen && !!plan, 'is-narrow': narrow }"
     >
       <aside id="library-panel" class="planner__panel planner__panel--left" aria-label="Saved lines">
+        <div v-if="narrow" class="planner__panel-head">
+          <span>Saved lines</span>
+          <button type="button" class="planner__close" aria-label="Close saved lines" @click="leftOpen = false">
+            <Icon name="x" />
+          </button>
+        </div>
         <LibraryPanel
           :config="config"
           :current="current"
@@ -258,13 +272,19 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
       </section>
 
       <aside v-if="plan && config" id="options-panel" class="planner__panel planner__panel--right" aria-label="Options">
+        <div v-if="narrow" class="planner__panel-head">
+          <span>Options</span>
+          <button type="button" class="planner__close" aria-label="Close options" @click="rightOpen = false">
+            <Icon name="x" />
+          </button>
+        </div>
         <OptionsPanel :config="config" :plan="plan" @update="update" @optimize="optimize" @reset-recipes="resetRecipes" />
       </aside>
 
       <div
         v-if="narrow && (leftOpen || (rightOpen && plan))"
         class="planner__scrim"
-        @click="leftOpen = rightOpen = false"
+        @click="closeOverlays"
       />
     </main>
 
@@ -330,7 +350,8 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
   display: block;
 }
 
-/* Narrow: the panels float over the canvas instead of squeezing it. */
+/* Narrow: the panels float over the canvas instead of squeezing it. They cover
+   their own toggle in the toolbar, so they bring their own close button. */
 .is-narrow .planner__panel {
   position: absolute;
   z-index: 20;
@@ -338,6 +359,42 @@ const EXAMPLES = ['Desc_ModularFrame_C', 'Desc_Computer_C', 'Desc_MotorLightweig
   bottom: 0;
   max-width: calc(100% - 48px);
   box-shadow: 0 8px 32px var(--color-shadow-strong);
+}
+
+.planner__panel-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 49px;
+  padding: 0 4px 0 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-weight: 600;
+}
+
+.planner__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.planner__close:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.planner__close :deep(svg) {
+  width: 18px;
+  height: 18px;
 }
 
 .is-narrow .planner__panel--left {

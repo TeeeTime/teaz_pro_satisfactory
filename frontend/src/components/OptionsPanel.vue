@@ -434,24 +434,6 @@ function revertRecipe(item: string) {
   color: var(--color-text-secondary);
 }
 
-.options .options__target input {
-  width: 130px;
-  height: 36px;
-  font-size: 1.15rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-
-
-
-
-
-
-
-
-
-
 .options input[type='number'],
 .options select {
   height: 32px;
@@ -693,5 +675,35 @@ function revertRecipe(item: string) {
   margin: 0;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+/* After the generic input rules (and their font: inherit), which it overrides. */
+.options .options__target input {
+  width: 130px;
+  height: 36px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Touch: inputs under 16px make iOS zoom the page on focus; small text links get a bigger hit area. */
+@media (pointer: coarse) {
+  .options input[type='number'],
+  .options select {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .options .options__target input {
+    font-size: 1.15rem;
+  }
+
+  .options__link {
+    padding: 8px 0;
+  }
+
+  .options__icon-btn {
+    padding: 10px;
+  }
 }
 </style>

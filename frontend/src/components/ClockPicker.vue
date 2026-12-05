@@ -5,13 +5,14 @@ import ItemIcon from './ItemIcon.vue'
 import { MAX_CLOCK, buildingName, itemName } from '@/planner/gameData'
 import { MIN_STEP_CLOCK, clampStepClock, shardsFor, splitMachines, type PlanNode } from '@/planner/plan'
 import { fmtClock } from '@/planner/format'
+import { usePopover } from '@/composables/usePopover'
 
 /*
  * Popover setting the clock speed of one step (one machine group), apart
  * from the line's. Previews the machines and shards it takes; the step's
  * output stays the same, only how many machines make it changes.
  */
-const props = defineProps<{ node: PlanNode; lineClock: number; anchor: DOMRect }>()
+const props = defineProps<{ node: PlanNode; lineClock: number; anchor: HTMLElement }>()
 const emit = defineEmits<{ select: [clock: number | null]; close: [] }>()
 
 const root = ref<HTMLElement>()
@@ -42,15 +43,7 @@ function apply() {
   emit('select', Math.abs(clock - props.lineClock) < 1e-9 ? null : clock)
 }
 
-const WIDTH = 320
-const style = computed(() => {
-  const margin = 8
-  const left = Math.min(Math.max(margin, props.anchor.left), window.innerWidth - WIDTH - margin)
-  const below = window.innerHeight - props.anchor.bottom
-  return below > 260 || below > props.anchor.top
-    ? { left: `${left}px`, top: `${props.anchor.bottom + 4}px` }
-    : { left: `${left}px`, bottom: `${window.innerHeight - props.anchor.top + 4}px` }
-})
+const { sheet, style } = usePopover(props.anchor, 320, 260)
 
 function onOutside(e: PointerEvent) {
   if (!root.value?.contains(e.target as Node)) emit('close')
@@ -62,7 +55,8 @@ onMounted(() => {
   // Next tick, so the click that opened it doesn't close it.
   setTimeout(() => document.addEventListener('pointerdown', onOutside))
   document.addEventListener('keydown', onKey)
-  root.value?.querySelector<HTMLInputElement>('input[type="number"]')?.select()
+  // Ready to type with a keyboard; on touch that would pop up the on-screen keyboard over the slider.
+  if (!matchMedia('(pointer: coarse)').matches) root.value?.querySelector<HTMLInputElement>('input[type="number"]')?.select()
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onOutside)
@@ -74,7 +68,8 @@ onBeforeUnmount(() => {
   <div
     ref="root"
     class="clockpick"
-    :style="{ ...style, width: `${WIDTH}px` }"
+    :class="{ 'clockpick--sheet': sheet }"
+    :style="style"
     role="dialog"
     :aria-label="`Clock speed for the ${itemName(node.item)} step`"
   >
@@ -142,10 +137,21 @@ onBeforeUnmount(() => {
   position: fixed;
   z-index: 50;
   max-width: calc(100vw - 16px);
+  overflow-y: auto;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   box-shadow: 0 12px 32px var(--color-shadow-strong);
   font-size: 0.85rem;
+}
+
+/* Phones: a sheet along the bottom edge, full width, clear of the home indicator. */
+.clockpick--sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-width: 1px 0 0;
 }
 
 .clockpick__head {
@@ -293,5 +299,20 @@ onBeforeUnmount(() => {
 
 .clockpick__apply:hover {
   background: var(--color-accent-hover);
+}
+
+/* Inputs under 16px make iOS zoom the page on focus. */
+@media (pointer: coarse) {
+  .clockpick__value input {
+    font-size: 16px;
+  }
+
+  .clockpick__presets button {
+    height: 40px;
+  }
+
+  .clockpick__apply {
+    height: 44px;
+  }
 }
 </style>

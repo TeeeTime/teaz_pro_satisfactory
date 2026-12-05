@@ -92,8 +92,10 @@ function onKey(e: KeyboardEvent) {
         @mousemove="active = i"
       >
         <ItemIcon :id="id" :size="28" />
-        <span class="search__name">{{ itemName(id) }}</span>
-        <span class="search__meta">{{ describe(id) }}</span>
+        <span class="search__text">
+          <span class="search__name">{{ itemName(id) }}</span>
+          <span class="search__meta">{{ describe(id) }}</span>
+        </span>
       </li>
     </ul>
   </div>
@@ -168,6 +170,14 @@ function onKey(e: KeyboardEvent) {
   background: var(--color-surface-hover);
 }
 
+.search__text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  gap: 10px;
+}
+
 .search__name {
   flex: 1;
   min-width: 0;
@@ -185,5 +195,18 @@ function onKey(e: KeyboardEvent) {
 
 .search__empty {
   padding: 8px 12px;
+}
+
+/* Narrow (the planner is the container): the note goes under the name instead of squeezing it. */
+@container (max-width: 480px) {
+  .search__text {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .search__result {
+    padding: 8px 12px;
+  }
 }
 </style>

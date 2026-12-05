@@ -396,4 +396,20 @@ async function remove(id: string) {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* Touch: inputs under 16px make iOS zoom the page on focus; bigger hit areas. */
+@media (pointer: coarse) {
+  .library__name input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .library__btn {
+    height: 40px;
+  }
+
+  .library__link {
+    padding: 8px 0;
+  }
+}
 </style>

@@ -70,6 +70,17 @@ backend only stores saved lines.
 - **`layout.ts`** positions the tree. Card heights are computed from content,
   with row heights mirrored in `PlanNodeCard.vue`. The root is anchored, so
   recipe changes don't move the view.
+- **Narrow screens:** below 1000px of planner width the library and options
+  panels are overlays with their own close button (Escape closes them too).
+  Below 640px (phones) a new line opens on the final product at 80% instead
+  of the whole tree, which would be too small to read or tap ("Fit" still
+  shows all of it), and the recipe and clock pickers are bottom sheets. On
+  the tree, a press on a card's button is a tap until it moves or a second
+  finger joins; then it pans or pinches.
+- **Resizing** (a phone turning, a panel opening): a view the user hasn't
+  moved is redone for the new size; a moved one keeps its middle in the
+  middle. Open pickers follow their button, or switch between popover and
+  sheet (`composables/usePopover.ts`).
 - Nitrogen comes from resource wells. The Resource Well Pressurizer's power
   isn't counted, because it depends on the well; the Totals section says so.
 

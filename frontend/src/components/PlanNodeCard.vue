@@ -18,8 +18,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  pickRecipe: [node: PlanNode, anchor: DOMRect]
-  pickClock: [node: PlanNode, anchor: DOMRect]
+  pickRecipe: [node: PlanNode, anchor: HTMLElement]
+  pickClock: [node: PlanNode, anchor: HTMLElement]
 }>()
 
 /** The clock a full machine of this step runs at. */
@@ -49,11 +49,11 @@ function clockNote(clock: number): string {
 }
 
 function onPick(e: MouseEvent) {
-  emit('pickRecipe', props.node, (e.currentTarget as HTMLElement).getBoundingClientRect())
+  emit('pickRecipe', props.node, e.currentTarget as HTMLElement)
 }
 
 function onPickClock(e: MouseEvent) {
-  emit('pickClock', props.node, (e.currentTarget as HTMLElement).getBoundingClientRect())
+  emit('pickClock', props.node, e.currentTarget as HTMLElement)
 }
 </script>
 
@@ -84,7 +84,6 @@ function onPickClock(e: MouseEvent) {
       class="card__recipe"
       :title="`Change the recipe for ${itemName(node.item)}`"
       @click="onPick"
-      @pointerdown.stop
     >
       <ItemIcon :id="node.building!" :size="22" />
       <span class="card__recipe-name">{{ recipeLabel }}</span>
@@ -137,7 +136,6 @@ function onPickClock(e: MouseEvent) {
               : `Set a clock speed for just this step`
           "
           @click="onPickClock"
-          @pointerdown.stop
         >
           <Icon name="pencil" />
           {{ fmtClock(node.clock) }}

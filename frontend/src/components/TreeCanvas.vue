@@ -22,8 +22,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  pickRecipe: [node: PlanNode, anchor: DOMRect]
-  pickClock: [node: PlanNode, anchor: DOMRect]
+  pickRecipe: [node: PlanNode, anchor: HTMLElement]
+  pickClock: [node: PlanNode, anchor: HTMLElement]
 }>()
 
 const layout = computed(() => layoutTree(props.root, props.extraction, props.byproducts))
@@ -35,10 +35,19 @@ const MAX_K = 2.5
 
 const clamp = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k))
 
+/** The automatic view on screen, until the user pans or zooms; a resize redoes it. */
+let autoView: 'initial' | 'fit' | null = null
+
 function zoomAt(k: number, cx: number, cy: number) {
   const v = view.value
   const next = clamp(k)
   view.value = { x: cx - ((cx - v.x) * next) / v.k, y: cy - ((cy - v.y) * next) / v.k, k: next }
+  autoView = null
+}
+
+function panBy(dx: number, dy: number) {
+  view.value = { ...view.value, x: view.value.x + dx, y: view.value.y + dy }
+  autoView = null
 }
 
 function zoomBy(factor: number) {
@@ -59,15 +68,67 @@ function fit() {
     x: (el.clientWidth - w * k) / 2 - minX * k,
     y: (el.clientHeight - h * k) / 2 - minY * k,
   }
+  autoView = 'fit'
 }
 
 defineExpose({ fit })
 
+/** Below this width, a fitted tree is too small to read or tap. */
+const PHONE = 640
+/** Zoom a phone opens a line at: cards readable, their buttons tappable. */
+const PHONE_K = 0.8
+
+/**
+ * Where a new line opens. With room, the whole tree; on a phone, the final
+ * product at a readable size on the right edge, with its inputs to the left
+ * to pan to. "Fit" still shows the whole tree.
+ */
+function initialView() {
+  const el = viewport.value
+  if (!el) return
+  const { minX, maxX, minY, maxY } = layout.value.bounds
+  const pad = 40
+  const fitK = Math.min((el.clientWidth - pad * 2) / (maxX - minX), (el.clientHeight - pad * 2) / (maxY - minY), 1)
+  const root = layout.value.nodes.find(
+    (n) => n.node === props.root || (props.root.kind === 'extract' && n.node.item === props.root.item),
+  )
+  if (el.clientWidth >= PHONE || fitK >= PHONE_K || !root) fit()
+  else {
+    const k = Math.min(PHONE_K, (el.clientWidth - 24) / root.width)
+    view.value = {
+      k,
+      x: el.clientWidth - 12 - (root.x + root.width) * k,
+      y: el.clientHeight / 2 - (root.y + root.height / 2) * k,
+    }
+  }
+  autoView = 'initial'
+}
+
+/*
+ * On a resize (a phone turning, a panel opening, the window changing): an
+ * automatic view is redone for the new size; a view the user moved keeps
+ * what was in the middle of the screen in the middle.
+ */
+let size = { w: 0, h: 0 }
+const resizeObserver = new ResizeObserver(() => {
+  const el = viewport.value
+  if (!el) return
+  const next = { w: el.clientWidth, h: el.clientHeight }
+  if (size.w && size.h && (next.w !== size.w || next.h !== size.h)) {
+    if (autoView === 'initial') initialView()
+    else if (autoView === 'fit') fit()
+    else view.value = { ...view.value, x: view.value.x + (next.w - size.w) / 2, y: view.value.y + (next.h - size.h) / 2 }
+  }
+  size = next
+})
+onMounted(() => resizeObserver.observe(viewport.value!))
+onBeforeUnmount(() => resizeObserver.disconnect())
+
 watch(
   () => props.fitKey,
-  () => requestAnimationFrame(fit),
+  () => requestAnimationFrame(initialView),
 )
-onMounted(() => requestAnimationFrame(fit))
+onMounted(() => requestAnimationFrame(initialView))
 
 function onWheel(e: WheelEvent) {
   e.preventDefault()
@@ -78,29 +139,64 @@ function onWheel(e: WheelEvent) {
 }
 
 // --- dragging and pinching
+/*
+ * A press starting on a card's button is a tap until it moves past
+ * DRAG_SLOP or a second finger joins: then it pans or pinches, and the
+ * button's click is swallowed. So gestures work from anywhere on the tree,
+ * which on a phone is mostly buttons.
+ */
+const DRAG_SLOP = 6
 const pointers = new Map<number, { x: number; y: number }>()
+let pressStart: { x: number; y: number } | null = null
 let pinchStart: { dist: number; k: number } | null = null
 const dragging = ref(false)
+let swallowClick = false
+
+function startDrag() {
+  if (dragging.value) return
+  dragging.value = true
+  swallowClick = true
+  for (const id of pointers.keys()) {
+    try {
+      viewport.value!.setPointerCapture(id)
+    } catch {
+      // Pointer already gone.
+    }
+  }
+}
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0 && e.pointerType === 'mouse') return
-  // Buttons on the cards keep working; everything else drags.
-  if ((e.target as HTMLElement).closest('button, a, input, select')) return
-  viewport.value!.setPointerCapture(e.pointerId)
+  if (!pointers.size) {
+    swallowClick = false
+    pressStart = { x: e.clientX, y: e.clientY }
+  }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  dragging.value = true
+  // Off the buttons, dragging starts right away; a second finger always pinches.
+  if (pointers.size === 2 || !(e.target as HTMLElement).closest('button, a, input, select')) startDrag()
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()]
     pinchStart = { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y), k: view.value.k }
   }
 }
 
+function onClickCapture(e: MouseEvent) {
+  if (!swallowClick) return
+  swallowClick = false
+  e.stopPropagation()
+  e.preventDefault()
+}
+
 function onPointerMove(e: PointerEvent) {
   const last = pointers.get(e.pointerId)
   if (!last) return
   const current = { x: e.clientX, y: e.clientY }
+  if (!dragging.value) {
+    if (!pressStart || Math.hypot(current.x - pressStart.x, current.y - pressStart.y) < DRAG_SLOP) return
+    startDrag()
+  }
   if (pointers.size === 1) {
-    view.value = { ...view.value, x: view.value.x + current.x - last.x, y: view.value.y + current.y - last.y }
+    panBy(current.x - last.x, current.y - last.y)
   }
   pointers.set(e.pointerId, current)
   if (pointers.size === 2 && pinchStart) {
@@ -114,7 +210,12 @@ function onPointerMove(e: PointerEvent) {
 function onPointerUp(e: PointerEvent) {
   pointers.delete(e.pointerId)
   if (pointers.size < 2) pinchStart = null
-  if (!pointers.size) dragging.value = false
+  if (!pointers.size) {
+    dragging.value = false
+    pressStart = null
+    // The click (if any) follows pointerup right away; a later one, e.g. from the keyboard, goes through.
+    setTimeout(() => (swallowClick = false))
+  }
 }
 
 function onKey(e: KeyboardEvent) {
@@ -128,7 +229,7 @@ function onKey(e: KeyboardEvent) {
   }
   if (moves[e.key]) {
     const [dx, dy] = moves[e.key]!
-    view.value = { ...view.value, x: view.value.x + dx, y: view.value.y + dy }
+    panBy(dx, dy)
     e.preventDefault()
   } else if (e.key === '+' || e.key === '=') zoomBy(1.2)
   else if (e.key === '-') zoomBy(1 / 1.2)
@@ -173,6 +274,7 @@ function edgePath(points: [number, number][]): string {
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
+    @click.capture="onClickCapture"
     @keydown="onKey"
   >
     <div class="canvas__layer" :style="{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }">
