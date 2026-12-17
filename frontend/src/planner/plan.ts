@@ -56,10 +56,17 @@ export interface PlanConfig {
   extractOverclock: boolean
   extractMaxClock: number
   miner: MinerId
-  /** Node purity per raw resource; missing = normal. */
+  /** Node purity per raw resource; missing = normal. Not used for a resource with `nodes`. */
   purity: Record<string, Purity>
-  /** Available input per leaf item (raw resource or external input), per minute. */
+  /** Available input per leaf item (raw resource or external input), per minute. Not used for a resource with `nodes`. */
   limits: Record<string, number>
+  /**
+   * The resource nodes to extract from, by purity, per raw resource. One
+   * extractor per node; what they give at the extractors' clock is what's
+   * available, and the purest nodes are used first. Missing or empty = the
+   * resource's `purity` and `limits` apply instead.
+   */
+  nodes?: Record<string, Purity[]>
   goal: Goal
   /** Wanted output per minute; missing = one fully loaded final machine. */
   target?: number
@@ -81,7 +88,9 @@ export function newConfig(item: string, previous?: PlanConfig): PlanConfig {
     extractMaxClock: previous?.extractMaxClock ?? MAX_CLOCK,
     miner: previous?.miner ?? 'Build_MinerMk2_C',
     purity: previous ? { ...previous.purity } : {},
+    // Nodes are what's available to one line, like limits.
     limits: {},
+    nodes: {},
     goal: previous?.goal ?? 'resources',
     // The target, step clocks and maximizing belong to one item's line: they don't carry over.
     clocks: {},
@@ -99,6 +108,11 @@ export function normalizeConfig(c: Partial<PlanConfig> & { item: string }): Plan
     recipes: { ...(c.recipes ?? {}) },
     purity: { ...(c.purity ?? {}) },
     limits: { ...(c.limits ?? {}) },
+    nodes: Object.fromEntries(
+      Object.entries(c.nodes ?? {})
+        .map(([item, list]): [string, Purity[]] => [item, (Array.isArray(list) ? list : []).filter((p) => p in PURITY_FACTOR)])
+        .filter(([, list]) => list.length > 0),
+    ),
     maxClock: clampClock(c.maxClock),
     // Saves from before the split had one switch for every machine.
     extractOverclock: c.extractOverclock ?? c.overclock ?? false,
@@ -124,6 +138,8 @@ export interface MachineGroup {
   count: number
   /** Percent. */
   clock: number
+  /** Extractors on the resource nodes the user listed: the nodes' purity. */
+  purity?: Purity
 }
 
 /** 'byproduct': an output card for a byproduct the player has to deal with (sink, store, use). */
@@ -159,6 +175,10 @@ export interface PlanNode {
   children: PlanNode[]
   /** Extraction groups only: how many lines its output is split to. */
   consumers?: number
+  /** Extraction only: the resource nodes the user listed, purest first. */
+  nodes?: Purity[]
+  /** Extraction only: one extractor's output at 100% on a normal node. */
+  baseRate?: number
   /** Byproduct outputs only: how many steps produce it. */
   sources?: number
   /**
@@ -238,13 +258,74 @@ function stepClock(config: PlanConfig, clockKey: string, lineClock: number): { c
 
 const extractKey = (item: string) => `extract:${item}`
 
-/** Which extractor a raw resource uses, and its output per machine at 100%. */
+const byPurityDesc = (a: Purity, b: Purity) => PURITY_FACTOR[b] - PURITY_FACTOR[a]
+
+/** The resource nodes listed for a raw resource, purest first; empty when none are. */
+export function nodesOf(item: string, config: PlanConfig): Purity[] {
+  if (item === WATER) return []
+  return [...(config.nodes?.[item] ?? [])].sort(byPurityDesc)
+}
+
+/** The extractor building for a raw resource. */
+function extractorBuilding(item: string, config: PlanConfig): string {
+  return item === WATER ? WATER_EXTRACTOR : item === CRUDE_OIL ? OIL_EXTRACTOR : item === NITROGEN ? WELL_EXTRACTOR : config.miner
+}
+
+/** One extractor's output at 100% on a normal node. */
+export function extractBaseRate(item: string, config: PlanConfig): number {
+  return game.buildings[extractorBuilding(item, config)]!.extractRate!
+}
+
+/**
+ * Which extractor a raw resource uses, and its output per machine at 100%:
+ * on the purest listed node, else on a node of the resource's purity.
+ */
 export function extractorFor(item: string, config: PlanConfig): { building: string; perMachine: number } {
-  const purity = PURITY_FACTOR[config.purity[item] ?? 'normal']
-  const building =
-    item === WATER ? WATER_EXTRACTOR : item === CRUDE_OIL ? OIL_EXTRACTOR : item === NITROGEN ? WELL_EXTRACTOR : config.miner
+  const building = extractorBuilding(item, config)
   const base = game.buildings[building]!.extractRate!
-  return { building, perMachine: base * (item === WATER ? 1 : purity) }
+  if (item === WATER) return { building, perMachine: base }
+  const purity = nodesOf(item, config)[0] ?? config.purity[item] ?? 'normal'
+  return { building, perMachine: base * PURITY_FACTOR[purity] }
+}
+
+/** The extractors' clock for a raw resource: the extraction group's own, else the line's. */
+export function extractClockOf(item: string, config: PlanConfig): number {
+  return stepClock(config, extractKey(item), extractMaxClockOf(config)).clock
+}
+
+/** What one node of this purity gives at the extractors' clock, per minute. */
+export function nodeCapacity(item: string, purity: Purity, config: PlanConfig): number {
+  return (extractBaseRate(item, config) * PURITY_FACTOR[purity] * extractClockOf(item, config)) / 100
+}
+
+/** What's available of a leaf item: its nodes' output if it has listed nodes, else its limit. */
+export function limitOf(item: string, config: PlanConfig): number | undefined {
+  const nodes = nodesOf(item, config)
+  if (nodes.length) return nodes.reduce((s, p) => s + nodeCapacity(item, p, config), 0)
+  return config.limits[item]
+}
+
+/**
+ * Puts a rate on resource nodes (one extractor each, purest first, so as few
+ * as possible) at `maxClock`; the last one used is underclocked. Nodes left
+ * over stay unused. More than the nodes give goes on extra normal-node
+ * extractors without a purity, which buildPlan never asks for.
+ */
+export function splitOnNodes(rate: number, nodes: Purity[], base: number, maxClock: number): MachineGroup[] {
+  const groups: MachineGroup[] = []
+  let rest = rate
+  for (const purity of [...nodes].sort(byPurityDesc)) {
+    if (rest <= EPS || rest / rate < 1e-9) break
+    const perMachine = base * PURITY_FACTOR[purity]
+    const used = Math.min(rest, (perMachine * maxClock) / 100)
+    rest -= used
+    const clock = (used / perMachine) * 100
+    const last = groups[groups.length - 1]
+    if (last && last.purity === purity && Math.abs(last.clock - clock) < 1e-6) last.count++
+    else groups.push({ count: 1, clock, purity })
+  }
+  if (rest > EPS && rest / rate > 1e-9) groups.push(...splitMachines(rest, base, maxClock))
+  return groups
 }
 
 /** Splits a rate into full machines at maxClock plus one partly loaded machine. */
@@ -318,6 +399,8 @@ function buildNode(
     // Machines live in the shared extraction group (buildPlan), not per line.
     node.kind = 'extract'
     node.building = extractorFor(item, config).building
+    const nodes = nodesOf(item, config)
+    if (nodes.length) node.nodes = nodes
     Object.assign(node, stepClock(config, extractKey(item), extractMaxClockOf(config)))
     return node
   }
@@ -384,9 +467,10 @@ export function buildPlan(config: PlanConfig): Plan {
   const baseLeaves = leafTotals(buildNode(config.item, wanted, config, new Set(), '0', config.item))
   let scale = Infinity
   let bottleneck: string | null = null
-  for (const [item, limit] of Object.entries(config.limits)) {
+  for (const item of new Set([...Object.keys(config.limits), ...Object.keys(config.nodes ?? {})])) {
     const need = baseLeaves.get(item)?.rate
-    if (!need || !(limit >= 0)) continue
+    const limit = limitOf(item, config)
+    if (!need || limit === undefined || !(limit >= 0)) continue
     if (limit / need < scale) {
       scale = limit / need
       bottleneck = item
@@ -412,7 +496,7 @@ export function buildPlan(config: PlanConfig): Plan {
     item,
     rate: t.rate,
     kind: t.kind,
-    limit: config.limits[item],
+    limit: limitOf(item, config),
     bottleneck: item === bottleneck,
   }))
   // Raw resources first, then external inputs; biggest first.
@@ -499,7 +583,9 @@ function extractionGroup(item: string, rate: number, config: PlanConfig, root: P
   const b = game.buildings[building]!
   const clockKey = extractKey(item)
   const clock = stepClock(config, clockKey, extractMaxClockOf(config))
-  const machines = splitMachines(rate, perMachine, clock.clock)
+  const nodes = nodesOf(item, config)
+  const base = extractBaseRate(item, config)
+  const machines = nodes.length ? splitOnNodes(rate, nodes, base, clock.clock) : splitMachines(rate, perMachine, clock.clock)
   let consumers = 0
   walk(root, (n) => {
     if (n.kind === 'extract' && n.item === item && n !== root) consumers++
@@ -518,6 +604,7 @@ function extractionGroup(item: string, rate: number, config: PlanConfig, root: P
     byproducts: [],
     children: [],
     consumers,
+    ...(nodes.length ? { nodes, baseRate: base } : {}),
   }
 }
 

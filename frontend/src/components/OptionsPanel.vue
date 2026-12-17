@@ -15,7 +15,16 @@ import {
   type MinerId,
   type Purity,
 } from '@/planner/gameData'
-import { byproductHint, extractMaxClockOf, itemsInPlan, maxClockOf, type Goal, type Plan, type PlanConfig } from '@/planner/plan'
+import {
+  byproductHint,
+  extractMaxClockOf,
+  itemsInPlan,
+  maxClockOf,
+  nodeCapacity,
+  type Goal,
+  type Plan,
+  type PlanConfig,
+} from '@/planner/plan'
 import { GOAL_LABELS } from '@/planner/optimize'
 import { fmtClock, fmtPower, fmtRate } from '@/planner/format'
 
@@ -65,6 +74,36 @@ function clearLimits() {
 
 function setPurity(item: string, purity: Purity) {
   emit('update', { purity: { ...props.config.purity, [item]: purity } })
+}
+
+/** The listed nodes of a resource, in the order they were added. */
+const nodeList = (item: string): Purity[] => props.config.nodes?.[item] ?? []
+
+function setNodes(item: string, list: Purity[]) {
+  const nodes = { ...(props.config.nodes ?? {}) }
+  if (list.length) nodes[item] = list
+  else delete nodes[item]
+  emit('update', { nodes })
+}
+
+/** The first node takes the purity set so far; later ones copy the last node's. */
+function addNode(item: string) {
+  const list = nodeList(item)
+  setNodes(item, [...list, list[list.length - 1] ?? props.config.purity[item] ?? 'normal'])
+}
+
+function setNodePurity(item: string, index: number, purity: Purity) {
+  setNodes(item, nodeList(item).map((p, i) => (i === index ? purity : p)))
+}
+
+function removeNode(item: string, index: number) {
+  setNodes(item, nodeList(item).filter((_, i) => i !== index))
+}
+
+/** How many of a resource's nodes the line puts an extractor on. */
+function nodesUsed(item: string): number {
+  const group = props.plan.extraction.find((g) => g.item === item)
+  return group?.machines.reduce((s, g) => s + (g.purity ? g.count : 0), 0) ?? 0
 }
 
 function revertRecipe(item: string) {
@@ -196,7 +235,8 @@ function revertRecipe(item: string) {
         </select>
       </label>
       <p class="options__note">
-        Enter what's available of an input; the whole line and every other input scale to the tightest one.
+        Enter what's available of an input, or list the resource nodes you extract from (one extractor each, purest
+        first); the whole line and every other input scale to the tightest one.
         <template v-if="hasLimits && !config.maximize">
           <button type="button" class="btn btn--link btn--small" @click="emit('update', { maximize: true })">
             Maximize output from these
@@ -217,7 +257,41 @@ function revertRecipe(item: string) {
             </div>
             <span v-if="leaf.bottleneck" class="options__badge">Bottleneck</span>
           </div>
-          <div class="options__input-controls">
+          <template v-if="leaf.kind === 'extract' && nodeList(leaf.item).length">
+            <ul class="options__nodes">
+              <li v-for="(p, i) in nodeList(leaf.item)" :key="i" class="options__node">
+                <span class="options__node-label">Node {{ i + 1 }}</span>
+                <select
+                  class="field"
+                  :value="p"
+                  :aria-label="`${itemName(leaf.item)} node ${i + 1} purity`"
+                  @change="setNodePurity(leaf.item, i, ($event.target as HTMLSelectElement).value as Purity)"
+                >
+                  <option v-for="q in PURITIES" :key="q" :value="q">{{ q }}</option>
+                </select>
+                <span class="options__node-rate">
+                  {{ fmtRate(nodeCapacity(leaf.item, p, config)) }} {{ unit(leaf.item) }}
+                </span>
+                <button
+                  type="button"
+                  class="btn btn--icon btn--ghost btn--small"
+                  :aria-label="`Remove ${itemName(leaf.item)} node ${i + 1}`"
+                  title="Remove node"
+                  @click="removeNode(leaf.item, i)"
+                >
+                  <Icon name="x" />
+                </button>
+              </li>
+            </ul>
+            <div class="options__nodes-foot">
+              <span>
+                {{ fmtRate(leaf.limit ?? 0) }} {{ unit(leaf.item) }} available · {{ nodesUsed(leaf.item) }} of
+                {{ nodeList(leaf.item).length }} node{{ nodeList(leaf.item).length === 1 ? '' : 's' }} used
+              </span>
+              <button type="button" class="btn btn--link btn--small" @click="addNode(leaf.item)">Add node</button>
+            </div>
+          </template>
+          <div v-else class="options__input-controls">
             <label class="options__available">
               <span>Available</span>
               <input
@@ -242,6 +316,15 @@ function revertRecipe(item: string) {
             >
               <option v-for="p in PURITIES" :key="p" :value="p">{{ p }}</option>
             </select>
+            <button
+              v-if="leaf.kind === 'extract' && hasPurity(leaf.item)"
+              type="button"
+              class="btn btn--small"
+              :title="`List the ${itemName(leaf.item)} nodes you extract from, each with its purity`"
+              @click="addNode(leaf.item)"
+            >
+              Nodes
+            </button>
           </div>
         </li>
       </ul>
@@ -460,6 +543,52 @@ function revertRecipe(item: string) {
 .options__input-controls select {
   flex: none;
   width: 96px;
+}
+
+.options__nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.options__node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.options__node-label {
+  flex: none;
+  width: 52px;
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+
+.options__node select {
+  flex: none;
+  width: 96px;
+}
+
+.options__node-rate {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.options__nodes-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
 }
 
 .options__list {

@@ -31,7 +31,12 @@ const multiple = computed(() => props.node.machineCount > 1)
 const recipeLabel = computed(() => {
   const n = props.node
   if (n.kind === 'extract') {
-    const where = hasPurity(n.item) ? ` · ${props.purity ?? 'normal'} node` : ''
+    const count = n.nodes?.length ?? 0
+    const where = count
+      ? ` · ${count} node${count === 1 ? '' : 's'}`
+      : hasPurity(n.item)
+        ? ` · ${props.purity ?? 'normal'} node`
+        : ''
     return `${buildingName(n.building!)}${where}`
   }
   if (n.kind === 'external') return 'External input'
@@ -105,7 +110,7 @@ function onPickClock(e: MouseEvent) {
       >
         <span>{{ g.count }} × {{ buildingName(node.building!) }}</span>
         <span class="card__clock">@ {{ fmtClock(g.clock) }}</span>
-        <span class="card__note">{{ clockNote(g.clock) }}</span>
+        <span class="card__note">{{ g.purity ? `${g.purity} · ` : '' }}{{ clockNote(g.clock) }}</span>
       </li>
       <li v-if="(node.sources ?? 0) > 1" class="card__line card__line--muted">
         <span>From {{ node.sources }} steps</span>

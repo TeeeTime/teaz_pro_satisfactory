@@ -2,9 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Icon } from '@teeetime/teaz-pro-ui'
 import ItemIcon from './ItemIcon.vue'
-import { MAX_CLOCK, buildingName, itemName } from '@/planner/gameData'
-import { MIN_STEP_CLOCK, clampStepClock, shardsFor, splitMachines, type PlanNode } from '@/planner/plan'
-import { fmtClock } from '@/planner/format'
+import { MAX_CLOCK, PURITY_FACTOR, buildingName, itemName, unit } from '@/planner/gameData'
+import { MIN_STEP_CLOCK, clampStepClock, shardsFor, splitMachines, splitOnNodes, type PlanNode } from '@/planner/plan'
+import { fmtClock, fmtRate } from '@/planner/format'
 import { usePopover } from '@/composables/usePopover'
 
 /*
@@ -24,8 +24,20 @@ const perMachine = computed(() => {
   return at100 > 0 ? props.node.rate / at100 : 0
 })
 
+/** Extraction on listed nodes: what they give at the draft clock, per minute. */
+const nodeCapacity = computed(() => {
+  const { nodes, baseRate } = props.node
+  if (!nodes?.length || !baseRate) return undefined
+  return nodes.reduce((s, p) => s + (baseRate * PURITY_FACTOR[p] * clampStepClock(draft.value)) / 100, 0)
+})
+
 const preview = computed(() => {
-  const groups = splitMachines(props.node.rate, perMachine.value, clampStepClock(draft.value))
+  const clock = clampStepClock(draft.value)
+  const { nodes, baseRate } = props.node
+  const groups =
+    nodes?.length && baseRate
+      ? splitOnNodes(Math.min(props.node.rate, nodeCapacity.value!), nodes, baseRate, clock)
+      : splitMachines(props.node.rate, perMachine.value, clock)
   return {
     groups,
     count: groups.reduce((s, g) => s + g.count, 0),
@@ -122,6 +134,11 @@ onBeforeUnmount(() => {
           (<span v-for="(g, i) in preview.groups" :key="i">{{ i ? ' + ' : '' }}{{ g.count }} @ {{ fmtClock(g.clock) }}</span>)
         </span>
         · {{ preview.shards }} shard{{ preview.shards === 1 ? '' : 's' }}
+      </p>
+      <p v-if="nodeCapacity !== undefined" class="clockpick__hint">
+        The {{ node.nodes!.length }} node{{ node.nodes!.length === 1 ? '' : 's' }} give
+        {{ fmtRate(nodeCapacity) }} {{ unit(node.item) }} at this clock; the line scales to what they give if that's
+        the tightest input.
       </p>
       <div class="clockpick__actions">
         <button v-if="node.clockOverride" type="button" class="btn btn--link btn--small" @click="emit('select', null)">
